@@ -19,7 +19,7 @@ from plotly.subplots import make_subplots
 import streamlit as st
 
 from database import LactateTest, Member, RaceStrategyScenario, SessionLocal
-from weather_service import deg_to_compass, fetch_race_weather
+from weather_service import colombia_today, deg_to_compass, fetch_race_weather
 from interactive_course_charts import (
     render_interactive_pacing_zoom_widget,
     render_synced_elevation_planimetry_widget,
@@ -1682,10 +1682,39 @@ def render_running_strategy_section(
         )
 
     # ── PANEL DE CLIMA REAL / HISTÓRICO (OPEN-METEO) ────────────────
-    with st.expander("🌦️ Condiciones Climáticas y Viento (Pronóstico Open-Meteo o Manual)", expanded=False):
-        cw1, cw2, cw3 = st.columns([1, 1, 1.3])
+    run_today_col = colombia_today()
+    run_min_dt = date(2020, 1, 1)
+    run_max_dt = date(2030, 12, 31)
+    run_date_key = f"run_w_date_{member_id}"
+    run_open_key = f"run_w_open_{member_id}"
+    cur_run_dt = st.session_state.get(run_date_key)
+    if not isinstance(cur_run_dt, date) or cur_run_dt < run_min_dt or cur_run_dt > run_max_dt:
+        st.session_state[run_date_key] = run_today_col + timedelta(days=1)
+
+    def _set_run_date(target_dt: date):
+        st.session_state[run_date_key] = target_dt
+        st.session_state[run_open_key] = True
+
+    with st.expander(
+        "🌦️ Condiciones Climáticas y Viento (Pronóstico Open-Meteo o Manual)",
+        expanded=bool(st.session_state.get(run_open_key, False)),
+    ):
+        cw1, cw2, cw3 = st.columns([1.15, 0.85, 1.3])
         with cw1:
-            race_date = st.date_input("📅 Fecha de carrera:", value=date.today(), key=f"run_w_date_{member_id}")
+            race_date = st.date_input(
+                "📅 Fecha de carrera:",
+                min_value=run_min_dt,
+                max_value=run_max_dt,
+                format="DD/MM/YYYY",
+                key=run_date_key,
+            )
+            rq1, rq2, rq3 = st.columns(3)
+            with rq1:
+                st.button("Hoy", use_container_width=True, key=f"run_dt_today_{member_id}", on_click=_set_run_date, args=(run_today_col,))
+            with rq2:
+                st.button("Mañana", use_container_width=True, key=f"run_dt_tmr_{member_id}", on_click=_set_run_date, args=(run_today_col + timedelta(days=1),))
+            with rq3:
+                st.button("+7 días", use_container_width=True, key=f"run_dt_wk_{member_id}", on_click=_set_run_date, args=(run_today_col + timedelta(days=7),))
         with cw2:
             race_time_str = st.selectbox(
                 "⏰ Hora de salida:",
@@ -1693,9 +1722,11 @@ def render_running_strategy_section(
                 index=3,
                 key=f"run_w_time_{member_id}",
             )
+        run_w_sig = f"{route_sig}_{race_date.isoformat()}_{race_time_str}"
         with cw3:
             st.markdown("<div style='height:26px;'></div>", unsafe_allow_html=True)
             if st.button("🌦️ Buscar Clima Real del Circuito (Open-Meteo)", use_container_width=True, key=f"run_w_btn_{member_id}_{route_sig}"):
+                st.session_state[run_open_key] = True
                 seg0 = route_data["segments"][0]
                 try:
                     w_res = fetch_race_weather(
@@ -1708,40 +1739,71 @@ def render_running_strategy_section(
                     if w_res and w_res.get("ok") and w_res.get("summary"):
                         ws_sum = w_res["summary"]
                         st.session_state[f"run_w_data_{route_sig}"] = w_res
-                        st.session_state[f"run_temp_sl_{route_sig}"] = max(4.0, min(40.0, round(float(ws_sum.get("temp_c", 20.0)), 1)))
-                        st.session_state[f"run_hum_sl_{route_sig}"] = max(20, min(100, int(round(float(ws_sum.get("humidity_pct", 65.0))))))
-                        st.session_state[f"run_wind_sl_{route_sig}"] = max(0.0, min(45.0, round(float(ws_sum.get("wind_kmh", 8.0)), 1)))
+                        st.session_state[f"run_w_sig_{route_sig}"] = run_w_sig
+                        st.session_state[f"run_temp_sl_{route_sig}"] = max(4.0, min(40.0, round(float(ws_sum.get("temp_c", 20.0)) * 2.0) / 2.0))
+                        st.session_state[f"run_hum_sl_{route_sig}"] = max(20, min(100, int(round(float(ws_sum.get("humidity_pct", 65.0)) / 5.0) * 5)))
+                        st.session_state[f"run_wind_sl_{route_sig}"] = max(0.0, min(45.0, float(round(float(ws_sum.get("wind_kmh", 8.0))))))
                         st.session_state[f"run_wdeg_sl_{route_sig}"] = max(0, min(355, int(round(float(ws_sum.get("wind_deg", 45.0)) / 15.0) * 15)))
-                        st.toast(f"Clima cargado: {w_res.get('source_label', 'Open-Meteo')}", icon="🌦️")
+                        st.toast(f"Clima cargado para {race_date.strftime('%d/%m/%Y')} ({race_time_str})", icon="🌦️")
+                        st.rerun()
                     else:
                         st.warning(f"⚠️ No se pudo obtener el clima: {w_res.get('error', 'sin respuesta')}. Puedes ajustarlo manualmente.")
                 except Exception as w_err:
                     st.warning(f"⚠️ No se pudo consultar Open-Meteo ({w_err}). Ajusta los controles manualmente.")
 
         w_saved = st.session_state.get(f"run_w_data_{route_sig}")
+        w_matches = bool(w_saved and w_saved.get("ok") and st.session_state.get(f"run_w_sig_{route_sig}") == run_w_sig)
+        if w_matches and w_saved.get("summary"):
+            ws_s = w_saved["summary"]
+            rain_p = f" · 🌧️ Lluvia: {ws_s['precip_prob_pct']}%" if ws_s.get("precip_prob_pct") is not None else ""
+            _render_html(
+                f"""
+                <div style="background:rgba(0,255,136,0.08); border:1px solid rgba(0,255,136,0.35);
+                            border-radius:10px; padding:8px 11px; margin:4px 0 8px 0;">
+                    <div style="color:#00FF88; font-size:0.75rem; font-weight:800;">
+                        {w_saved.get('source_label', 'Open-Meteo')} · 📅 {race_date.strftime('%d/%m/%Y')} ({race_time_str})
+                    </div>
+                    <div style="color:#E2E8F0; font-size:0.79rem; margin-top:3px;">
+                        {ws_s.get('condition', '')} · <b>{ws_s.get('temp_c')}°C</b> · <b>{ws_s.get('humidity_pct')}% HR</b> ·
+                        💨 Viento <b>{ws_s.get('wind_kmh')} km/h</b> desde <b>{ws_s.get('wind_compass', '')} ({ws_s.get('wind_deg', 0):.0f}°)</b>{rain_p}
+                    </div>
+                </div>
+                """
+            )
+        elif w_saved and w_saved.get("ok"):
+            st.caption(
+                f"🔄 Fecha/hora cambiada a **{race_date.strftime('%d/%m/%Y')} {race_time_str}** — "
+                "pulsa **🌦️ Buscar Clima Real del Circuito** para actualizar el pronóstico."
+            )
+
+        if f"run_temp_sl_{route_sig}" not in st.session_state:
+            st.session_state[f"run_temp_sl_{route_sig}"] = float(st.session_state.get(f"run_temp_{route_sig}", 20.0))
+        if f"run_hum_sl_{route_sig}" not in st.session_state:
+            st.session_state[f"run_hum_sl_{route_sig}"] = int(st.session_state.get(f"run_hum_{route_sig}", 65))
+        if f"run_wind_sl_{route_sig}" not in st.session_state:
+            st.session_state[f"run_wind_sl_{route_sig}"] = float(st.session_state.get(f"run_wind_{route_sig}", 8.0))
+        if f"run_wdeg_sl_{route_sig}" not in st.session_state:
+            st.session_state[f"run_wdeg_sl_{route_sig}"] = int(st.session_state.get(f"run_wdeg_{route_sig}", 45))
+
         wc1, wc2, wc3, wc4 = st.columns(4)
         with wc1:
             temp_c = st.slider(
                 "🌡️ Temperatura (°C)", 4.0, 40.0,
-                value=float(st.session_state.get(f"run_temp_{route_sig}", 20.0)),
                 step=0.5, key=f"run_temp_sl_{route_sig}",
             )
         with wc2:
             humidity_pct = st.slider(
                 "💧 Humedad (%)", 20, 100,
-                value=int(st.session_state.get(f"run_hum_{route_sig}", 65)),
                 step=5, key=f"run_hum_sl_{route_sig}",
             )
         with wc3:
             wind_kmh = st.slider(
                 "💨 Viento (km/h)", 0.0, 45.0,
-                value=float(st.session_state.get(f"run_wind_{route_sig}", 8.0)),
                 step=1.0, key=f"run_wind_sl_{route_sig}",
             )
         with wc4:
             wind_deg = st.slider(
                 "🧭 Dirección Viento (°)", 0, 355,
-                value=int(st.session_state.get(f"run_wdeg_{route_sig}", 45)),
                 step=15,
                 help="Dirección DESDE donde sopla el viento (0°=Norte, 90°=Este, 180°=Sur, 270°=Oeste).",
                 key=f"run_wdeg_sl_{route_sig}",

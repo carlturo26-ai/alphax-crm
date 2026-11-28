@@ -15,8 +15,23 @@ Características:
 """
 
 import math
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 import requests
+
+try:
+    from zoneinfo import ZoneInfo as _ZoneInfo
+except Exception:
+    _ZoneInfo = None
+
+
+def colombia_today() -> date:
+    """Retorna la fecha actual en zona horaria de Colombia (America/Bogota, UTC-5)."""
+    try:
+        if _ZoneInfo is not None:
+            return datetime.now(_ZoneInfo("America/Bogota")).date()
+    except Exception:
+        pass
+    return (datetime.now(timezone.utc) - timedelta(hours=5)).date()
 
 
 WMO_WEATHER_CODES = {
@@ -131,7 +146,10 @@ def _extract_hourly_window(hourly_dict: dict, start_hour: int, duration_hours: i
 
 def _fetch_open_meteo_forecast(lat: float, lon: float, target_date: date, start_hour: int, duration_hours: int, tz_param: str = "auto") -> dict:
     """Consulta el pronóstico horario de Open-Meteo (ECMWF/GFS) para fechas dentro de los próximos 16 días."""
+    max_fc_date = colombia_today() + timedelta(days=15)
     end_date = target_date + timedelta(days=1) if (start_hour + duration_hours) > 23 else target_date
+    if end_date > max_fc_date:
+        end_date = target_date
     url = "https://api.open-meteo.com/v1/forecast"
     params = {
         "latitude": round(lat, 5),
@@ -207,7 +225,7 @@ def fetch_race_weather(
       - Fecha futura (> +15 días): Climatología ERA5 promediada de los últimos 3 años
         en esa misma fecha y hora (igual que Best Bike Split para carreras futuras).
     """
-    today = date.today()
+    today = colombia_today()
     tz_param = "auto"
     if start_ts_utc is not None:
         race_date = start_ts_utc.date()

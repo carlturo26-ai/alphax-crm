@@ -19,7 +19,7 @@ from plotly.subplots import make_subplots
 import streamlit as st
 
 from database import LactateTest, Member, RaceStrategyScenario, SessionLocal, init_db
-from weather_service import deg_to_compass, fetch_race_weather
+from weather_service import colombia_today, deg_to_compass, fetch_race_weather
 from interactive_course_charts import (
     render_interactive_pacing_zoom_widget,
     render_synced_elevation_planimetry_widget,
@@ -288,9 +288,9 @@ def _build_ctx_from_saved_scenario(sc, ath_defaults: dict) -> tuple:
         strategy_code = "optimal"
 
     try:
-        race_date = datetime.strptime(cfg["race_date"], "%Y-%m-%d").date() if cfg.get("race_date") else (date.today() + timedelta(days=3))
+        race_date = datetime.strptime(cfg["race_date"], "%Y-%m-%d").date() if cfg.get("race_date") else (colombia_today() + timedelta(days=1))
     except Exception:
-        race_date = date.today() + timedelta(days=3)
+        race_date = colombia_today() + timedelta(days=1)
     race_time_str = str(cfg.get("race_start_time") or "07:00")
 
     sim = _sim_fast(
@@ -2255,7 +2255,7 @@ def render_race_strategy_page():
                     margin-bottom: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.45);">
             <div style="color:#00EEFF; font-size:1.45rem; font-weight:900; letter-spacing:0.4px;">
                 🏁 ALPHAX RACE SPLIT <span style="color:#FFFFFF; font-weight:400; font-size:1.05rem;">| Simulador de Ciclismo & Running (FIT / GPX / TCX)</span>
-                <span style="background:rgba(0,238,255,0.14); color:#00EEFF; font-size:0.68rem; font-weight:800; padding:2px 8px; border-radius:10px; margin-left:6px; vertical-align:middle;">v2.26</span>
+                <span style="background:rgba(0,238,255,0.14); color:#00EEFF; font-size:0.68rem; font-weight:800; padding:2px 8px; border-radius:10px; margin-left:6px; vertical-align:middle;">v2.27</span>
             </div>
             <div style="color:#94A3B8; font-size:0.84rem; margin-top:3px;">
                 Planifica carreras de <b>Ciclismo</b> (Potencia, CdA, viento) y <b>Running</b> (5K–42K por Ritmo/PB o Potencia Stryd, desnivel GAP y geles) sobre cualquier circuito GPX/FIT.
@@ -2696,13 +2696,23 @@ def render_race_strategy_page():
             route_lat = sum(seg["lat"] for seg in segs_all) / max(1, len(segs_all))
             route_lon = sum(seg["lon"] for seg in segs_all) / max(1, len(segs_all))
 
+            today_col = colombia_today()
+            min_race_dt = date(2020, 1, 1)
+            max_race_dt = date(2030, 12, 31)
+            cur_rs_dt = st.session_state.get("rs_race_date")
+            if not isinstance(cur_rs_dt, date) or cur_rs_dt < min_race_dt or cur_rs_dt > max_race_dt:
+                st.session_state["rs_race_date"] = today_col + timedelta(days=1)
+
+            def _set_rs_date(target_dt: date):
+                st.session_state["rs_race_date"] = target_dt
+
             c_dt1, c_dt2 = st.columns([1.25, 1])
             with c_dt1:
                 race_date = st.date_input(
                     "📅 Fecha de competencia:",
-                    value=date.today() + timedelta(days=3),
-                    min_value=date(2020, 1, 1),
-                    max_value=date(2030, 12, 31),
+                    min_value=min_race_dt,
+                    max_value=max_race_dt,
+                    format="DD/MM/YYYY",
                     key="rs_race_date",
                 )
             with c_dt2:
@@ -2715,7 +2725,35 @@ def render_race_strategy_page():
                 )
                 race_start_hour = int(race_time_str.split(":")[0])
 
-            route_sig = f"{route_data['route_name']}_{route_lat:.3f}_{route_lon:.3f}"
+            # Atajos rápidos de fecha (evita pelear con el calendario emergente en celular/escritorio)
+            cq1, cq2, cq3 = st.columns(3)
+            with cq1:
+                st.button(
+                    "Hoy",
+                    use_container_width=True,
+                    key="rs_dt_today",
+                    on_click=_set_rs_date,
+                    args=(today_col,),
+                )
+            with cq2:
+                st.button(
+                    "Mañana",
+                    use_container_width=True,
+                    key="rs_dt_tomorrow",
+                    on_click=_set_rs_date,
+                    args=(today_col + timedelta(days=1),),
+                )
+            with cq3:
+                st.button(
+                    "+7 días",
+                    use_container_width=True,
+                    key="rs_dt_week",
+                    on_click=_set_rs_date,
+                    args=(today_col + timedelta(days=7),),
+                )
+
+            weather_route_base_sig = f"{route_data['route_name']}_{route_lat:.3f}_{route_lon:.3f}"
+            weather_sig = f"{weather_route_base_sig}_{race_date.isoformat()}_{race_start_hour:02d}"
             if st.button(
                 "🌦️ Buscar Clima Real del Circuito (Fecha y Hora)",
                 type="secondary",
@@ -2733,14 +2771,15 @@ def render_race_strategy_page():
                 if w_res.get("ok") and w_res.get("summary"):
                     ws = w_res["summary"]
                     st.session_state["rs_weather_data"] = w_res
-                    st.session_state["rs_weather_sig"] = route_sig
+                    st.session_state["rs_weather_sig"] = weather_sig
+                    st.session_state["rs_weather_base_sig"] = weather_route_base_sig
                     st.session_state["rs_temp"] = max(5, min(42, int(round(ws["temp_c"]))))
                     st.session_state["rs_hum"] = max(15, min(100, int(round(ws["humidity_pct"] / 5.0) * 5)))
                     st.session_state["rs_wind_spd"] = max(0, min(50, int(round(ws["wind_kmh"]))))
                     st.session_state["rs_wind_dir_lbl"] = "Personalizado (grados)"
                     st.session_state["rs_wind_deg_custom"] = int(round(ws["wind_deg"] / 5.0) * 5) % 360
                     st.session_state["rs_use_hourly_weather"] = True
-                    st.toast("Clima cargado para el circuito", icon="🌦️")
+                    st.toast(f"Clima cargado para {race_date.strftime('%d/%m/%Y')} ({race_time_str})", icon="🌦️")
                     st.rerun()
                 else:
                     st.error(f"⚠️ No se pudo obtener el clima automáticamente: {w_res.get('error', 'sin conexión')}. Puedes ajustar los controles manualmente.")
@@ -2749,20 +2788,32 @@ def render_race_strategy_page():
             weather_matches_route = bool(
                 weather_data
                 and weather_data.get("ok")
-                and st.session_state.get("rs_weather_sig") == route_sig
+                and st.session_state.get("rs_weather_sig") == weather_sig
+            )
+            weather_stale_date = bool(
+                weather_data
+                and weather_data.get("ok")
+                and not weather_matches_route
+                and st.session_state.get("rs_weather_base_sig") == weather_route_base_sig
             )
 
             active_hourly_weather = None
+            if weather_stale_date:
+                st.caption(
+                    f"🔄 Fecha/hora cambiada a **{race_date.strftime('%d/%m/%Y')} {race_time_str}** — "
+                    "pulsa **🌦️ Buscar Clima Real del Circuito** para actualizar el pronóstico."
+                )
             if weather_matches_route:
                 ws = weather_data["summary"]
                 rain_txt = f" · 🌧️ Prob. lluvia: **{ws['precip_prob_pct']}%**" if ws.get("precip_prob_pct") is not None else ""
                 press_txt = f" · Presión: `{ws['pressure_hpa']} hPa`" if ws.get("pressure_hpa") else ""
+                w_date_disp = race_date.strftime("%d/%m/%Y")
                 _render_html(
                     f"""
                     <div style="background:rgba(0,238,255,0.08); border:1px solid rgba(0,238,255,0.38);
                                 border-radius:10px; padding:9px 11px; margin:4px 0 8px 0;">
                         <div style="color:#00EEFF; font-size:0.75rem; font-weight:800;">
-                            {weather_data['source_label']}
+                            {weather_data['source_label']} · 📅 {w_date_disp} ({race_time_str})
                         </div>
                         <div style="color:#E2E8F0; font-size:0.79rem; margin-top:4px; line-height:1.45;">
                             {ws['condition']} · <b>{ws['temp_c']}°C</b> (rango {ws['temp_min_c']}–{ws['temp_max_c']}°C) · <b>{ws['humidity_pct']}% HR</b><br>
@@ -3452,9 +3503,10 @@ def render_race_strategy_page():
                 with cs1:
                     sum_date = st.date_input(
                         "📅 Fecha de esa carrera:",
-                        value=date.today() - timedelta(days=180),
+                        value=colombia_today() - timedelta(days=180),
                         min_value=date(2015, 1, 1),
-                        max_value=date.today(),
+                        max_value=colombia_today(),
+                        format="DD/MM/YYYY",
                         key=f"cda_sum_dt_{member_id}",
                     )
                 with cs2:
@@ -3651,7 +3703,7 @@ def render_race_strategy_page():
             strat_label = "⚡ Óptimo AlphaX (Variable por Pendiente y Viento)"
             max_climb_pct, max_desc_kmh, split_step_km = 1.05, 68.0, 5.0
             active_hourly_weather = None
-            race_date = date.today() + timedelta(days=3)
+            race_date = colombia_today() + timedelta(days=1)
             race_time_str = "07:00"
             weather_data = None
             weather_matches_route = False

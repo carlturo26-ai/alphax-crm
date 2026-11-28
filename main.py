@@ -220,10 +220,20 @@ p, label, span, .stMarkdown, h1, h2, h3, h4, h5, h6 { color: #00EEFF !important;
 .metric-card { background-color: #121212; border: 1px solid #00EEFF; padding: 20px; border-radius: 10px; color: #00EEFF; box-shadow: 0 0 10px rgba(0, 238, 255, 0.1); }
 /* Sidebar and inputs to fit theme */
 section[data-testid="stSidebar"] { background-color: #0a0a0a !important; border-right: 1px solid rgba(0, 238, 255, 0.2); }
-.stDataFrame, .stTextInput > div > div > input, .stSelectbox > div > div > div, .stNumberInput > div > div > input { color: #FFFFFF !important; caret-color: #00EEFF; }
+.stDataFrame, .stTextInput > div > div > input, .stSelectbox > div > div > div, .stNumberInput > div > div > input, .stDateInput input { color: #FFFFFF !important; caret-color: #00EEFF; }
 div[data-baseweb="select"] > div { background-color: #121212 !important; border-color: #00EEFF !important; }
 div[data-baseweb="menu"], div[role="listbox"], div[role="option"] { background-color: #121212 !important; color: #FFFFFF !important; }
 div[role="option"]:hover, div[role="option"][aria-selected="true"] { background-color: #00EEFF !important; color: #000000 !important; }
+/* DATE PICKER & CALENDAR POPOVER: alto contraste y selección clara en modo oscuro */
+div[data-baseweb="datepicker"] > div { background-color: #121212 !important; border-color: #00EEFF !important; }
+div[data-baseweb="calendar"], div[data-baseweb="calendar"] > div { background-color: #111827 !important; color: #FFFFFF !important; border-radius: 10px !important; }
+div[data-baseweb="calendar"] button { color: #00EEFF !important; background-color: transparent !important; border: none !important; }
+div[data-baseweb="calendar"] button:hover { background-color: rgba(0, 238, 255, 0.16) !important; color: #FFFFFF !important; }
+div[data-baseweb="calendar"] [role="gridcell"] { color: #F8FAFC !important; font-weight: 700 !important; }
+div[data-baseweb="calendar"] [role="gridcell"]:hover { color: #00EEFF !important; }
+div[data-baseweb="calendar"] [role="gridcell"][aria-selected="true"] { color: #050505 !important; font-weight: 900 !important; }
+div[data-baseweb="calendar"] [role="gridcell"][aria-selected="true"]::after { background-color: #00EEFF !important; }
+div[data-baseweb="calendar"] [role="gridcell"][aria-disabled="true"] { color: #475569 !important; opacity: 0.45 !important; }
 /* BUTTONS */
 .stButton > button { border-radius: 8px; font-weight: 700; border: 1px solid #00EEFF; color: #00EEFF !important; background-color: transparent !important; transition: all 0.3s ease; }
 .stButton > button:hover { background-color: #00EEFF !important; color: #000000 !important; box-shadow: 0 0 15px rgba(0, 238, 255, 0.4); }
@@ -3116,7 +3126,7 @@ elif page == "Analíticas AlphaX":
 
 elif page == "🏁 Estrategias de Carrera":
     import race_strategy_ui
-    _RS_BUILD_TAG = "2.26"
+    _RS_BUILD_TAG = "2.27"
     if st.session_state.get("_rs_loaded_build") != _RS_BUILD_TAG:
         import importlib
         import interactive_course_charts
