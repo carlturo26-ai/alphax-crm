@@ -23,12 +23,14 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from race_strategy_engine import (
+    DEFAULT_WIND_EXPOSURE,
     GRAVITY,
     _angle_diff_deg,
     _bearing_deg,
     _compute_normalized_power,
     _haversine_m,
     _sample_hourly_weather,
+    build_route_from_raw_points,
     calc_air_density,
     format_hms,
     parse_gpx_bytes,
@@ -484,7 +486,7 @@ def _parse_fit_pure_python(file_bytes: bytes) -> tuple:
     return "Actividad FIT", pts, meta
 
 
-def parse_route_from_any_file(file_bytes: bytes, filename: str, laps: int = 1, target_step_m: float = 100.0) -> dict:
+def parse_route_from_any_file(file_bytes: bytes, filename: str, laps: int = 1, target_step_m: float = None) -> dict:
     """
     Carga un circuito de ciclismo desde cualquier archivo compatible:
     .GPX, .FIT (actividad o course de Garmin/Wahoo/Strava), .TCX, .ZIP o .GZ.
@@ -534,78 +536,12 @@ def parse_route_from_any_file(file_bytes: bytes, filename: str, laps: int = 1, t
     if len(lap_pts) < 2 or cum_d < 100.0:
         raise ValueError("La ruta del archivo es demasiado corta (< 100 metros).")
 
-    lap_count = max(1, int(laps))
-    eff_step = target_step_m if (cum_d * lap_count) <= 120000 else 150.0
-    sampled = [lap_pts[0]]
-    last_d = 0.0
-    for pt in lap_pts[1:-1]:
-        if pt[3] - last_d >= eff_step:
-            sampled.append(pt)
-            last_d = pt[3]
-    if lap_pts[-1][3] - sampled[-1][3] >= 5.0:
-        sampled.append(lap_pts[-1])
-
-    n_s = len(sampled)
-    smooth_eles = []
-    for i in range(n_s):
-        lo, hi = max(0, i - 1), min(n_s, i + 2)
-        smooth_eles.append(sum(sampled[j][2] for j in range(lo, hi)) / float(hi - lo))
-
-    lap_segments = []
-    for i in range(n_s - 1):
-        lat1, lon1, _, d1 = sampled[i]
-        lat2, lon2, _, d2 = sampled[i + 1]
-        seg_len = max(5.0, d2 - d1)
-        e1, e2 = smooth_eles[i], smooth_eles[i + 1]
-        grade = max(-0.22, min(0.25, (e2 - e1) / seg_len))
-        lap_segments.append({
-            "lat": (lat1 + lat2) / 2.0,
-            "lon": (lon1 + lon2) / 2.0,
-            "ele_m": (e1 + e2) / 2.0,
-            "ele_start": e1,
-            "ele_end": e2,
-            "length_m": seg_len,
-            "grade": grade,
-            "bearing_deg": _bearing_deg(lat1, lon1, lat2, lon2),
-            "turn_deg": 0.0,
-        })
-    for i in range(1, len(lap_segments)):
-        lap_segments[i]["turn_deg"] = _angle_diff_deg(lap_segments[i - 1]["bearing_deg"], lap_segments[i]["bearing_deg"])
-
-    segments = []
-    cum_dist = 0.0
-    elev_gain = 0.0
-    elev_loss = 0.0
-    for lap_idx in range(lap_count):
-        for seg in lap_segments:
-            sc = dict(seg)
-            sc["dist_start_m"] = cum_dist
-            cum_dist += sc["length_m"]
-            sc["dist_end_m"] = cum_dist
-            sc["dist_mid_km"] = (sc["dist_start_m"] + sc["length_m"] / 2.0) / 1000.0
-            sc["lap"] = lap_idx + 1
-            de = sc["ele_end"] - sc["ele_start"]
-            if de > 0:
-                elev_gain += de
-            else:
-                elev_loss += abs(de)
-            segments.append(sc)
-
-    eles = [s["ele_m"] for s in segments]
-    grades = [s["grade"] * 100.0 for s in segments]
-    return {
-        "route_name": r_name if lap_count == 1 else f"{r_name} ({lap_count} vueltas)",
-        "laps": lap_count,
-        "total_distance_km": round(cum_dist / 1000.0, 2),
-        "elevation_gain_m": round(elev_gain, 0),
-        "elevation_loss_m": round(elev_loss, 0),
-        "min_ele_m": round(min(eles), 0),
-        "max_ele_m": round(max(eles), 0),
-        "avg_ele_m": round(sum(eles) / len(eles), 0),
-        "max_grade_pct": round(max(grades), 1),
-        "min_grade_pct": round(min(grades), 1),
-        "segments": segments,
-    }
+    return build_route_from_raw_points(
+        lap_pts=lap_pts,
+        route_name=r_name,
+        laps=laps,
+        target_step_m=target_step_m,
+    )
 
 
 def parse_activity_file(file_bytes: bytes, filename: str) -> dict:
@@ -899,6 +835,7 @@ def estimate_cda_from_activity(
     wind_speed_kmh: float = 10.0,
     wind_from_deg: float = 0.0,
     hourly_weather: list = None,
+    wind_exposure: float = DEFAULT_WIND_EXPOSURE,
 ) -> dict:
     """
     Estima el CdA real (m²) del ciclista resolviendo el balance energético de Martin et al.
@@ -950,8 +887,9 @@ def estimate_cda_from_activity(
             local_p_hpa = float(seg_p_hpa) * math.exp(-dh / 8400.0)
 
         rho = calc_air_density(rec["ele_m"], seg_t_c, seg_hum, surface_pressure_hpa=local_p_hpa)
+        w_exp = max(0.20, min(1.00, float(wind_exposure if wind_exposure is not None else DEFAULT_WIND_EXPOSURE)))
         rel_angle = math.radians(seg_w_deg - rec["bearing_deg"])
-        headwind_ms = (seg_w_kmh / 3.6) * math.cos(rel_angle)
+        headwind_ms = ((seg_w_kmh * w_exp) / 3.6) * math.cos(rel_angle)
         v_air = v + headwind_ms
         if v_air <= 2.5:
             continue
@@ -1069,6 +1007,7 @@ def estimate_cda_from_race_summary(
     wind_speed_kmh: float = 10.0,
     wind_from_deg: float = 0.0,
     hourly_weather: list = None,
+    wind_exposure: float = DEFAULT_WIND_EXPOSURE,
 ) -> dict:
     """
     Halla el CdA exacto (m²) mediante bisección inversa sobre `simulate_race_strategy`
@@ -1104,6 +1043,7 @@ def estimate_cda_from_race_summary(
             strategy="constant",
             max_climb_pct_ftp=1.15,
             hourly_weather=hourly_weather,
+            wind_exposure=wind_exposure,
         )
         sim_t = sim["summary"]["total_time_s"]
         best_cda = mid

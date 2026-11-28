@@ -146,6 +146,19 @@ WIND_DIRECTIONS = {
     "NO (Noroeste - 315°)": 315.0,
 }
 
+# Factor de capa límite atmosférica (Prandtl-von Kármán):
+# Los pronósticos meteorológicos (Open-Meteo, Windy, IDEAM) miden el viento a 10 metros de altura
+# en campo abierto; a altura del ciclista/corredor (~1.0 m) con barreras, bermas y vegetación,
+# la velocidad efectiva es ~40–68% del viento a 10 m (estándar Best Bike Split / MyWindsock).
+DEFAULT_WIND_EXPOSURE = 0.55
+
+WIND_EXPOSURE_PRESETS = {
+    "🛣️ Carretera estándar / costera mixta (55% del viento 10m — Recomendado)": 0.55,
+    "🌊 Muy expuesto / costa abierta o puente sin árboles (68% del viento 10m)": 0.68,
+    "🌳 Protegido / urbano, árboles o pelotón (40% del viento 10m)": 0.40,
+    "🎯 Viento ya medido a altura del atleta / sin reducción (100%)": 1.00,
+}
+
 
 def estimate_equipment_specs(
     bike_type: str,
@@ -315,10 +328,227 @@ def _strip_ns(tag: str) -> str:
     return tag.split("}", 1)[-1] if "}" in tag else tag
 
 
-def parse_gpx_bytes(gpx_bytes: bytes, laps: int = 1, target_step_m: float = 100.0) -> dict:
+def _compute_hysteresis_elevation(eles: list, deadband_m: float = 1.5) -> tuple:
     """
-    Lee un archivo GPX (1.0 o 1.1, trkpt o rtept), limpia ruido de altimetría,
-    remuestrea en segmentos uniformes (~100m) y soporta repetición de vueltas (laps).
+    Calcula Desnivel Positivo (+D) y Negativo (−D) con histéresis pico-valle
+    (estándar Garmin / TrainingPeaks / Strava):
+      - Ignora micro-oscilaciones GPS menores a `deadband_m`.
+      - Acredita el 100% de la altura real de cada repecho, puente o puerto >= `deadband_m`
+        sin recortar las crestas ni los valles.
+    """
+    if len(eles) < 2:
+        return 0.0, 0.0
+    gain = 0.0
+    loss = 0.0
+    trend = 0  # +1 subiendo, -1 bajando, 0 indefinido
+    anchor = float(eles[0])
+    ext = float(eles[0])
+    min_init = anchor
+    max_init = anchor
+
+    for raw_e in eles[1:]:
+        e = float(raw_e)
+        if trend == 0:
+            if e < min_init:
+                min_init = e
+            if e > max_init:
+                max_init = e
+            if e - min_init >= deadband_m:
+                anchor = min_init
+                ext = e
+                trend = 1
+            elif max_init - e >= deadband_m:
+                anchor = max_init
+                ext = e
+                trend = -1
+        elif trend == 1:
+            if e > ext:
+                ext = e
+            elif ext - e >= deadband_m:
+                gain += (ext - anchor)
+                anchor = ext
+                ext = e
+                trend = -1
+        else:
+            if e < ext:
+                ext = e
+            elif e - ext >= deadband_m:
+                loss += (anchor - ext)
+                anchor = ext
+                ext = e
+                trend = 1
+
+    if trend == 1:
+        gain += max(0.0, ext - anchor)
+    elif trend == -1:
+        loss += max(0.0, anchor - ext)
+    return gain, loss
+
+
+def build_route_from_raw_points(
+    lap_pts: list,
+    route_name: str = "Circuito GPS",
+    laps: int = 1,
+    target_step_m: float = None,
+) -> dict:
+    """
+    Construye `route_data` de alta precisión a partir de puntos crudos `(lat, lon, ele, cum_d)` de 1 vuelta:
+      1. Denoising ligero en resolución original (±12 m barométrico / ±18 m GPS ruidoso) en vez de
+         promediar tramos de 300–450 m (que antes aplanaba 30–45% del desnivel real).
+      2. Desnivel oficial (+D / −D) con histéresis pico-valle (alineado con Garmin / TrainingPeaks / Strava).
+      3. Segmentación adaptativa de alta resolución (35 m ≤50 km, 50 m ≤120 km, 75 m >120 km)
+         preservando crestas y valles locales (>= 1.5 m) para que la física sienta cada repecho y puente.
+    """
+    n = len(lap_pts)
+    if n < 2 or lap_pts[-1][3] < 100.0:
+        raise ValueError("La ruta es demasiado corta (< 100 metros).")
+
+    raw_eles = [float(p[2]) for p in lap_pts]
+    dists = [float(p[3]) for p in lap_pts]
+    lap_count = max(1, int(laps))
+    total_raw_m = dists[-1] * lap_count
+
+    # 1. Estimar nivel de ruido punto a punto (mediana de la segunda diferencia)
+    if n >= 5:
+        d2s = sorted(abs(raw_eles[i + 1] - 2.0 * raw_eles[i] + raw_eles[i - 1]) for i in range(1, n - 1))
+        mad2 = d2s[len(d2s) // 2]
+    else:
+        mad2 = 0.0
+
+    # Suavizado ligero basado en distancia real (±12 m si es barométrico/limpio, ±18 m si es GPS ruidoso)
+    half_win = 18.0 if mad2 >= 0.8 else 12.0
+    sm_eles = [0.0] * n
+    left = 0
+    right = 0
+    for i in range(n):
+        di = dists[i]
+        while left < i and (di - dists[left]) > half_win:
+            left += 1
+        while right + 1 < n and (dists[right + 1] - di) <= half_win:
+            right += 1
+        w_sum = 0.0
+        e_sum = 0.0
+        for j in range(left, right + 1):
+            w = 1.0 - abs(dists[j] - di) / (half_win + 3.0)
+            w_sum += w
+            e_sum += w * raw_eles[j]
+        sm_eles[i] = e_sum / w_sum
+
+    # 2. Desnivel oficial (+D / −D) por histéresis pico-valle sobre perfil completo
+    deadband = 1.0 if mad2 < 0.35 else (2.0 if mad2 < 0.90 else 3.0)
+    lap_gain, lap_loss = _compute_hysteresis_elevation(sm_eles, deadband_m=deadband)
+
+    # 3. Segmentación adaptativa preservando crestas y valles intermedios
+    if target_step_m is not None:
+        eff_step = max(20.0, float(target_step_m))
+    elif total_raw_m <= 50000.0:
+        eff_step = 35.0
+    elif total_raw_m <= 120000.0:
+        eff_step = 50.0
+    else:
+        eff_step = 75.0
+
+    keep_idx = [0]
+    last_i = 0
+    for i in range(1, n - 1):
+        if (dists[i] - dists[last_i]) >= eff_step:
+            # Preservar cresta o valle intermedio relevante (>= 1.5 m respecto a la recta entre vértices)
+            if (i - last_i) > 2:
+                e0, e1 = sm_eles[last_i], sm_eles[i]
+                d0, d1 = dists[last_i], dists[i]
+                span_d = max(1.0, d1 - d0)
+                best_k = None
+                best_dev = 1.5
+                for k in range(last_i + 1, i):
+                    if (dists[k] - d0) < 12.0 or (d1 - dists[k]) < 12.0:
+                        continue
+                    interp_e = e0 + ((dists[k] - d0) / span_d) * (e1 - e0)
+                    dev = abs(sm_eles[k] - interp_e)
+                    if dev > best_dev:
+                        best_dev = dev
+                        best_k = k
+                if best_k is not None:
+                    keep_idx.append(best_k)
+            keep_idx.append(i)
+            last_i = i
+    if (dists[-1] - dists[keep_idx[-1]]) >= 5.0:
+        keep_idx.append(n - 1)
+    elif len(keep_idx) == 1:
+        keep_idx.append(n - 1)
+
+    lap_segments = []
+    for idx_k in range(len(keep_idx) - 1):
+        i1 = keep_idx[idx_k]
+        i2 = keep_idx[idx_k + 1]
+        lat1, lon1, _, d1 = lap_pts[i1]
+        lat2, lon2, _, d2 = lap_pts[i2]
+        seg_len = max(5.0, d2 - d1)
+        e1 = sm_eles[i1]
+        e2 = sm_eles[i2]
+        de = e2 - e1
+        grade = max(-0.22, min(0.25, de / seg_len))
+        bearing = _bearing_deg(lat1, lon1, lat2, lon2)
+        lap_segments.append({
+            "lat": (lat1 + lat2) / 2.0,
+            "lon": (lon1 + lon2) / 2.0,
+            "ele_m": (e1 + e2) / 2.0,
+            "ele_start": e1,
+            "ele_end": e2,
+            "length_m": seg_len,
+            "grade": grade,
+            "bearing_deg": bearing,
+            "turn_deg": 0.0,
+        })
+
+    for i in range(1, len(lap_segments)):
+        lap_segments[i]["turn_deg"] = _angle_diff_deg(
+            lap_segments[i - 1]["bearing_deg"],
+            lap_segments[i]["bearing_deg"],
+        )
+
+    segments = []
+    cum_dist = 0.0
+    for lap_idx in range(lap_count):
+        for seg in lap_segments:
+            s_copy = dict(seg)
+            s_copy["dist_start_m"] = cum_dist
+            cum_dist += s_copy["length_m"]
+            s_copy["dist_end_m"] = cum_dist
+            s_copy["dist_mid_km"] = (s_copy["dist_start_m"] + s_copy["length_m"] / 2.0) / 1000.0
+            s_copy["lap"] = lap_idx + 1
+            segments.append(s_copy)
+
+    # Si es un circuito de varias vueltas, el salto cierre->inicio entre vueltas (si existe) se incluye en gain/loss
+    elev_gain = lap_gain * lap_count
+    elev_loss = lap_loss * lap_count
+    if lap_count > 1:
+        seam_de = sm_eles[0] - sm_eles[-1]
+        if seam_de >= deadband:
+            elev_gain += seam_de * (lap_count - 1)
+        elif seam_de <= -deadband:
+            elev_loss += abs(seam_de) * (lap_count - 1)
+
+    eles = [s["ele_m"] for s in segments]
+    grades = [s["grade"] * 100.0 for s in segments]
+    return {
+        "route_name": route_name if lap_count == 1 else f"{route_name} ({lap_count} vueltas)",
+        "laps": lap_count,
+        "total_distance_km": round(cum_dist / 1000.0, 2),
+        "elevation_gain_m": round(elev_gain, 0),
+        "elevation_loss_m": round(elev_loss, 0),
+        "min_ele_m": round(min(eles), 0),
+        "max_ele_m": round(max(eles), 0),
+        "avg_ele_m": round(sum(eles) / len(eles), 0),
+        "max_grade_pct": round(max(grades), 1),
+        "min_grade_pct": round(min(grades), 1),
+        "segments": segments,
+    }
+
+
+def parse_gpx_bytes(gpx_bytes: bytes, laps: int = 1, target_step_m: float = None) -> dict:
+    """
+    Lee un archivo GPX (1.0 o 1.1, trkpt o rtept), conserva la altimetría real con histéresis
+    estándar Garmin/TrainingPeaks y remuestrea preservando crestas y valles.
     """
     try:
         root = ET.fromstring(gpx_bytes)
@@ -372,95 +602,12 @@ def parse_gpx_bytes(gpx_bytes: bytes, laps: int = 1, target_step_m: float = 100.
     if len(lap_pts) < 2 or cum_d < 100.0:
         raise ValueError("La ruta GPX es demasiado corta (< 100 metros).")
 
-    # Remuestreo a segmentos de ~target_step_m para eliminar ruido GPS y mantener simulación ultra-rápida
-    # Ajustar step automáticamente para rutas muy largas (>120 km -> 150m)
-    lap_count = max(1, int(laps))
-    total_raw_m = cum_d * lap_count
-    eff_step = target_step_m if total_raw_m <= 120000 else 150.0
-
-    sampled_lap = [lap_pts[0]]
-    last_d = 0.0
-    for pt in lap_pts[1:-1]:
-        if pt[3] - last_d >= eff_step:
-            sampled_lap.append(pt)
-            last_d = pt[3]
-    if lap_pts[-1][3] - sampled_lap[-1][3] >= 5.0:
-        sampled_lap.append(lap_pts[-1])
-
-    # Suavizado de elevación (ventana móvil de 3 puntos para eliminar picos falsos de GPS)
-    n_s = len(sampled_lap)
-    smooth_eles = []
-    for i in range(n_s):
-        lo = max(0, i - 1)
-        hi = min(n_s, i + 2)
-        avg_e = sum(sampled_lap[j][2] for j in range(lo, hi)) / float(hi - lo)
-        smooth_eles.append(avg_e)
-
-    # Construir segmentos de 1 vuelta
-    lap_segments = []
-    for i in range(n_s - 1):
-        lat1, lon1, _, d1 = sampled_lap[i]
-        lat2, lon2, _, d2 = sampled_lap[i + 1]
-        seg_len = max(5.0, d2 - d1)
-        e1 = smooth_eles[i]
-        e2 = smooth_eles[i + 1]
-        de = e2 - e1
-        grade = max(-0.22, min(0.25, de / seg_len))
-        bearing = _bearing_deg(lat1, lon1, lat2, lon2)
-        lap_segments.append({
-            "lat": (lat1 + lat2) / 2.0,
-            "lon": (lon1 + lon2) / 2.0,
-            "ele_m": (e1 + e2) / 2.0,
-            "ele_start": e1,
-            "ele_end": e2,
-            "length_m": seg_len,
-            "grade": grade,
-            "bearing_deg": bearing,
-            "turn_deg": 0.0,
-        })
-
-    # Calcular ángulo de curva entre segmentos consecutivos
-    for i in range(1, len(lap_segments)):
-        lap_segments[i]["turn_deg"] = _angle_diff_deg(
-            lap_segments[i - 1]["bearing_deg"],
-            lap_segments[i]["bearing_deg"],
-        )
-
-    # Expandir vueltas (laps)
-    segments = []
-    cum_dist = 0.0
-    elev_gain = 0.0
-    elev_loss = 0.0
-    for lap_idx in range(lap_count):
-        for seg in lap_segments:
-            s_copy = dict(seg)
-            s_copy["dist_start_m"] = cum_dist
-            cum_dist += s_copy["length_m"]
-            s_copy["dist_end_m"] = cum_dist
-            s_copy["dist_mid_km"] = (s_copy["dist_start_m"] + s_copy["length_m"] / 2.0) / 1000.0
-            s_copy["lap"] = lap_idx + 1
-            de = s_copy["ele_end"] - s_copy["ele_start"]
-            if de > 0:
-                elev_gain += de
-            else:
-                elev_loss += abs(de)
-            segments.append(s_copy)
-
-    eles = [s["ele_m"] for s in segments]
-    grades = [s["grade"] * 100.0 for s in segments]
-    return {
-        "route_name": route_name if lap_count == 1 else f"{route_name} ({lap_count} vueltas)",
-        "laps": lap_count,
-        "total_distance_km": round(cum_dist / 1000.0, 2),
-        "elevation_gain_m": round(elev_gain, 0),
-        "elevation_loss_m": round(elev_loss, 0),
-        "min_ele_m": round(min(eles), 0),
-        "max_ele_m": round(max(eles), 0),
-        "avg_ele_m": round(sum(eles) / len(eles), 0),
-        "max_grade_pct": round(max(grades), 1),
-        "min_grade_pct": round(min(grades), 1),
-        "segments": segments,
-    }
+    return build_route_from_raw_points(
+        lap_pts=lap_pts,
+        route_name=route_name,
+        laps=laps,
+        target_step_m=target_step_m,
+    )
 
 
 def generate_demo_gpx(preset_key: str) -> tuple:
@@ -672,13 +819,13 @@ def _generate_raw_power_profile(
                 # Bajada suave: reducir potencia (~78-88%)
                 p = base_power_w * max(0.68, 1.0 + g * 5.0)
             elif g <= 0.015:
-                # Llano: ligero ajuste por viento en contra (+) o a favor (-)
-                wind_adj = max(-0.04, min(0.06, headwind_ms * 0.008))
+                # Llano: ajuste óptimo Best Bike Split por viento en contra (+) o a favor (-)
+                wind_adj = max(-0.05, min(0.08, headwind_ms * 0.018))
                 p = base_power_w * (1.0 + wind_adj)
             else:
                 # Subida: empujar más donde el beneficio de tiempo por vatio es máximo
                 climb_boost = min(0.22, g * 2.1)
-                wind_adj = max(-0.02, min(0.04, headwind_ms * 0.005))
+                wind_adj = max(-0.03, min(0.05, headwind_ms * 0.010))
                 p = base_power_w * (1.0 + climb_boost + wind_adj)
 
         powers.append(max(20.0, min(max_cap, p)))
@@ -701,12 +848,15 @@ def simulate_race_strategy(
     max_descent_kmh: float = 68.0,
     split_interval_km: float = 5.0,
     hourly_weather: list = None,
+    wind_exposure: float = DEFAULT_WIND_EXPOSURE,
 ) -> dict:
     """
     Ejecuta la simulación completa de carrera calibrando el plan de potencia para que
     la Potencia Normalizada (NP) alcance el Factor de Intensidad (IF) objetivo.
     Si se entrega `hourly_weather`, actualiza temperatura, humedad, viento y dirección
     dinámicamente hora a hora a medida que avanza el reloj de carrera.
+    `wind_exposure` convierte el viento meteorológico a 10 m de altura (Open-Meteo/Windy)
+    al viento efectivo a altura del ciclista (~1.0 m) según capa límite atmosférica y resguardo.
     """
     segments = route_data["segments"]
     total_mass_kg = float(rider_weight_kg) + float(equipment["bike_and_gear_kg"])
@@ -714,7 +864,8 @@ def simulate_race_strategy(
     crr = float(equipment["crr"])
     efficiency = float(equipment["efficiency"])
     sail_factor = float(equipment.get("sail_factor", 0.03))
-    wind_speed_ms = float(wind_speed_kmh) / 3.6
+    w_exp = max(0.20, min(1.00, float(wind_exposure if wind_exposure is not None else DEFAULT_WIND_EXPOSURE)))
+    wind_speed_ms = (float(wind_speed_kmh) * w_exp) / 3.6
     target_np = float(ftp_w) * float(target_if)
     max_speed_ms = max(12.0, float(max_descent_kmh) / 3.6)
     avg_route_ele = float(route_data.get("avg_ele_m", 0.0))
@@ -756,16 +907,18 @@ def simulate_race_strategy(
                 local_p_hpa = float(seg_p_hpa) * math.exp(-dh / 8400.0)
 
             rho = calc_air_density(seg["ele_m"], seg_t_c, seg_hum, surface_pressure_hpa=local_p_hpa)
-            seg_w_ms = seg_w_kmh / 3.6
+            # Convertir viento meteorológico a 10 m -> viento efectivo a altura del ciclista (~1.0 m)
+            seg_w_eff_kmh = seg_w_kmh * w_exp
+            seg_w_ms = seg_w_eff_kmh / 3.6
             rel_angle = math.radians(seg_w_deg - seg["bearing_deg"])
             headwind_ms = seg_w_ms * math.cos(rel_angle)
             crosswind_ms = seg_w_ms * abs(math.sin(rel_angle))
 
-            # En modo óptimo con clima horario dinámico, afinar potencia al viento real de esa hora
+            # En modo óptimo con clima horario dinámico, afinar potencia al viento efectivo de esa hora
             eff_p_w = p_w
             if hourly_weather and strategy == "optimal" and seg["grade"] > -0.02:
                 delta_hw = headwind_ms - (wind_speed_ms * math.cos(math.radians(wind_from_deg - seg["bearing_deg"])))
-                eff_p_w = max(20.0, min(ftp_w * max_climb_pct_ftp, p_w * (1.0 + max(-0.04, min(0.05, delta_hw * 0.008)))))
+                eff_p_w = max(20.0, min(ftp_w * max_climb_pct_ftp, p_w * (1.0 + max(-0.05, min(0.07, delta_hw * 0.018)))))
 
             # Límite realista de velocidad en curva cerrada
             seg_max_v = max_speed_ms
@@ -817,7 +970,8 @@ def simulate_race_strategy(
                 "cum_time_s": cum_t,
                 "headwind_kmh": round(headwind_ms * 3.6, 1),
                 "crosswind_kmh": round(crosswind_ms * 3.6, 1),
-                "wind_kmh": round(seg_w_kmh, 1),
+                "wind_kmh": round(seg_w_eff_kmh, 1),
+                "wind_kmh_10m": round(seg_w_kmh, 1),
                 "wind_from_deg": round(seg_w_deg, 1),
                 "temp_c": round(seg_t_c, 1),
                 "humidity_pct": round(seg_hum, 0),
@@ -928,6 +1082,8 @@ def simulate_race_strategy(
             "avg_temp_c": round(avg_temp_race, 1),
             "avg_humidity_pct": int(round(avg_hum_race)),
             "dynamic_weather": bool(hourly_weather),
+            "wind_exposure": round(w_exp, 2),
+            "effective_wind_kmh": round(float(wind_speed_kmh) * w_exp, 1),
         },
         "resistance": resist_breakdown,
         "nutrition": nutrition,

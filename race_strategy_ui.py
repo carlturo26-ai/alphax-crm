@@ -35,6 +35,7 @@ from cda_estimator import (
 from race_strategy_engine import (
     APPAREL_OPTIONS,
     BIKE_TYPES,
+    DEFAULT_WIND_EXPOSURE,
     DRIVETRAINS,
     HELMETS,
     HYDRATION_SETUP,
@@ -43,6 +44,7 @@ from race_strategy_engine import (
     TIRES_CRR,
     WHEEL_SETS,
     WIND_DIRECTIONS,
+    WIND_EXPOSURE_PRESETS,
     calc_air_density,
     estimate_equipment_specs,
     format_hms,
@@ -425,6 +427,7 @@ def _cached_simulate_race(
     split_step_km: float,
     hourly_sig: str,
     _hourly_weather,
+    wind_exposure: float = DEFAULT_WIND_EXPOSURE,
 ) -> dict:
     """Ejecuta y cachea simulaciones físicas por firma exacta de parámetros (0 ms en caché)."""
     eq = {
@@ -449,6 +452,7 @@ def _cached_simulate_race(
         max_descent_kmh=float(max_desc_kmh),
         split_interval_km=float(split_step_km),
         hourly_weather=_hourly_weather,
+        wind_exposure=float(wind_exposure),
     )
 
 
@@ -468,6 +472,7 @@ def _sim_fast(
     max_desc_kmh: float,
     split_step_km: float = 5.0,
     hourly_weather=None,
+    wind_exposure: float = DEFAULT_WIND_EXPOSURE,
 ) -> dict:
     return _cached_simulate_race(
         route_sig=route_sig,
@@ -490,6 +495,7 @@ def _sim_fast(
         split_step_km=round(float(split_step_km), 1),
         hourly_sig=_hourly_weather_signature(hourly_weather),
         _hourly_weather=hourly_weather,
+        wind_exposure=round(float(wind_exposure), 2),
     )
 
 
@@ -2255,7 +2261,7 @@ def render_race_strategy_page():
                     margin-bottom: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.45);">
             <div style="color:#00EEFF; font-size:1.45rem; font-weight:900; letter-spacing:0.4px;">
                 🏁 ALPHAX RACE SPLIT <span style="color:#FFFFFF; font-weight:400; font-size:1.05rem;">| Simulador de Ciclismo & Running (FIT / GPX / TCX)</span>
-                <span style="background:rgba(0,238,255,0.14); color:#00EEFF; font-size:0.68rem; font-weight:800; padding:2px 8px; border-radius:10px; margin-left:6px; vertical-align:middle;">v2.27</span>
+                <span style="background:rgba(0,238,255,0.14); color:#00EEFF; font-size:0.68rem; font-weight:800; padding:2px 8px; border-radius:10px; margin-left:6px; vertical-align:middle;">v2.28</span>
             </div>
             <div style="color:#94A3B8; font-size:0.84rem; margin-top:3px;">
                 Planifica carreras de <b>Ciclismo</b> (Potencia, CdA, viento) y <b>Running</b> (5K–42K por Ritmo/PB o Potencia Stryd, desnivel GAP y geles) sobre cualquier circuito GPX/FIT.
@@ -2851,7 +2857,7 @@ def render_race_strategy_page():
 
             temp_c = st.slider("🌡️ Temperatura (°C):", min_value=5, max_value=42, value=24, step=1, key="rs_temp")
             humidity_pct = st.slider("💧 Humedad relativa (%):", min_value=15, max_value=100, value=65, step=5, key="rs_hum")
-            wind_kmh = st.slider("💨 Velocidad del viento (km/h):", min_value=0, max_value=50, value=12, step=1, key="rs_wind_spd")
+            wind_kmh = st.slider("💨 Viento meteorológico a 10 m (km/h):", min_value=0, max_value=50, value=12, step=1, key="rs_wind_spd")
             wind_dir_lbl = st.selectbox(
                 "🧭 Dirección desde donde sopla el viento:",
                 list(WIND_DIRECTIONS.keys()) + ["Personalizado (grados)"],
@@ -2863,6 +2869,16 @@ def render_race_strategy_page():
             else:
                 wind_deg = WIND_DIRECTIONS[wind_dir_lbl]
 
+            wind_exp_lbl = st.selectbox(
+                "🛡️ Exposición / resguardo del viento (10 m → altura bici ~1 m):",
+                list(WIND_EXPOSURE_PRESETS.keys()),
+                index=0,
+                help="Las estaciones y pronósticos (Open-Meteo, Windy, IDEAM) miden el viento a 10 m de altura. Por capa límite atmosférica y barreras de la vía, sobre el ciclista (~1 m) llega aprox. 40–68% de esa velocidad.",
+                key="rs_wind_exposure",
+            )
+            wind_exposure = float(WIND_EXPOSURE_PRESETS[wind_exp_lbl])
+            eff_wind_preview = wind_kmh * wind_exposure
+
             rho_preview = calc_air_density(
                 route_data["avg_ele_m"],
                 temp_c,
@@ -2870,7 +2886,8 @@ def render_race_strategy_page():
                 surface_pressure_hpa=(weather_data["summary"].get("pressure_hpa") if weather_matches_route else None),
             )
             st.caption(
-                f"🌬️ Densidad del aire (ρ): `{rho_preview:.4f} kg/m³` · Altitud media: **{route_data['avg_ele_m']:.0f} m** · Viento desde **{deg_to_compass(wind_deg)} ({wind_deg:.0f}°)**"
+                f"🌬️ ρ: `{rho_preview:.4f} kg/m³` · Altitud media: **{route_data['avg_ele_m']:.0f} m** · "
+                f"Viento efectivo en bici (~1 m): **`{eff_wind_preview:.1f} km/h`** ({int(round(wind_exposure * 100))}%) desde **{deg_to_compass(wind_deg)} ({wind_deg:.0f}°)**"
             )
 
             st.markdown("##### 📐 Ajuste fino de CdA y Peso de Bici")
@@ -3006,6 +3023,7 @@ def render_race_strategy_page():
             max_desc_kmh=float(max_desc_kmh),
             split_step_km=float(split_step_km),
             hourly_weather=active_hourly_weather,
+            wind_exposure=wind_exposure,
         )
         s = sim["summary"]
         nut = sim["nutrition"]
@@ -3025,6 +3043,7 @@ def render_race_strategy_page():
                 "humidity_pct": humidity_pct,
                 "wind_kmh": wind_kmh,
                 "wind_deg": wind_deg,
+                "wind_exposure": wind_exposure,
                 "strategy_code": strategy_code,
                 "strat_label": strat_label,
                 "max_climb_pct": max_climb_pct,
@@ -3699,6 +3718,7 @@ def render_race_strategy_page():
             ftp_w = float(ath_defaults["ftp_w"])
             target_if = 0.80
             temp_c, humidity_pct, wind_kmh, wind_deg = 24.0, 65.0, 8.0, 45.0
+            wind_exposure_ctx = DEFAULT_WIND_EXPOSURE
             strategy_code = "optimal"
             strat_label = "⚡ Óptimo AlphaX (Variable por Pendiente y Viento)"
             max_climb_pct, max_desc_kmh, split_step_km = 1.05, 68.0, 5.0
@@ -3733,6 +3753,7 @@ def render_race_strategy_page():
             humidity_pct = ctx["humidity_pct"]
             wind_kmh = ctx["wind_kmh"]
             wind_deg = ctx["wind_deg"]
+            wind_exposure_ctx = float(ctx.get("wind_exposure", DEFAULT_WIND_EXPOSURE))
             strategy_code = ctx["strategy_code"]
             strat_label = ctx["strat_label"]
             max_climb_pct = ctx["max_climb_pct"]
@@ -3793,6 +3814,7 @@ def render_race_strategy_page():
                 max_desc_kmh=float(max_desc_kmh),
                 split_step_km=float(split_step_km),
                 hourly_weather=wi_hourly,
+                wind_exposure=wind_exposure_ctx,
             )
 
         base_t = s["total_time_s"]

@@ -25,7 +25,7 @@ from interactive_course_charts import (
     render_synced_elevation_planimetry_widget,
 )
 from fit_export_ui import render_garmin_fit_export_panel
-from race_strategy_engine import format_hms, format_time_delta
+from race_strategy_engine import DEFAULT_WIND_EXPOSURE, WIND_EXPOSURE_PRESETS, format_hms, format_time_delta
 from running_strategy_engine import (
     PB_DISTANCES_KM,
     RUNNING_RACE_PRESETS,
@@ -158,6 +158,7 @@ def _cached_simulate_running(
     split_interval_km: float,
     hourly_sig_str: str,
     _hourly_weather,
+    wind_exposure: float = DEFAULT_WIND_EXPOSURE,
 ) -> dict:
     return simulate_running_strategy(
         route_data=_route_data,
@@ -183,6 +184,7 @@ def _cached_simulate_running(
         post_bike_fatigue_pct=float(post_bike_fatigue_pct),
         split_interval_km=float(split_interval_km),
         hourly_weather=_hourly_weather,
+        wind_exposure=float(wind_exposure),
     )
 
 
@@ -211,6 +213,7 @@ def _sim_run_fast(
     base_shoe_name: str = "",
     trained_temp_c: float = 18.0,
     trained_humidity_pct: float = 65.0,
+    wind_exposure: float = DEFAULT_WIND_EXPOSURE,
 ) -> dict:
     return _cached_simulate_running(
         route_sig=route_sig,
@@ -238,6 +241,7 @@ def _sim_run_fast(
         split_interval_km=round(float(split_interval_km), 1),
         hourly_sig_str=_hourly_sig(hourly_weather),
         _hourly_weather=hourly_weather,
+        wind_exposure=round(float(wind_exposure), 2),
     )
 
 
@@ -1798,7 +1802,7 @@ def render_running_strategy_section(
             )
         with wc3:
             wind_kmh = st.slider(
-                "💨 Viento (km/h)", 0.0, 45.0,
+                "💨 Viento a 10 m (km/h)", 0.0, 45.0,
                 step=1.0, key=f"run_wind_sl_{route_sig}",
             )
         with wc4:
@@ -1808,6 +1812,17 @@ def render_running_strategy_section(
                 help="Dirección DESDE donde sopla el viento (0°=Norte, 90°=Este, 180°=Sur, 270°=Oeste).",
                 key=f"run_wdeg_sl_{route_sig}",
             )
+
+        run_w_exp_lbl = st.selectbox(
+            "🛡️ Exposición / resguardo del viento (10 m → altura corredor ~1 m):",
+            list(WIND_EXPOSURE_PRESETS.keys()),
+            index=0,
+            key=f"run_w_exp_{member_id}",
+        )
+        run_wind_exposure = float(WIND_EXPOSURE_PRESETS[run_w_exp_lbl])
+        st.caption(
+            f"💨 Viento meteo (10 m): **{wind_kmh:.0f} km/h** → Efectivo sobre el corredor (~1 m): **`{wind_kmh * run_wind_exposure:.1f} km/h`** ({int(round(run_wind_exposure * 100))}%)"
+        )
 
         wc4_out = st.columns(2)
         with wc4_out[0]:
@@ -1860,6 +1875,7 @@ def render_running_strategy_section(
         base_shoe_name=shoe_name,
         trained_temp_c=trained_temp_c,
         trained_humidity_pct=trained_humidity_pct,
+        wind_exposure=run_wind_exposure,
     )
     s = sim["summary"]
     nut = sim["nutrition"]

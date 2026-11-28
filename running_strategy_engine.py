@@ -17,7 +17,7 @@ import math
 import re
 from typing import Dict, List, Optional, Tuple
 
-from race_strategy_engine import calc_air_density, format_hms, format_time_delta
+from race_strategy_engine import DEFAULT_WIND_EXPOSURE, calc_air_density, format_hms, format_time_delta
 
 
 # ═════════════════════════════════════════════════════════════════════
@@ -576,6 +576,7 @@ def simulate_running_strategy(
     post_bike_fatigue_pct: float = 0.0,
     split_interval_km: float = 1.0,
     hourly_weather: Optional[List[Dict]] = None,
+    wind_exposure: float = DEFAULT_WIND_EXPOSURE,
 ) -> Dict:
     """
     Simula segmento a segmento una carrera a pie sobre cualquier circuito GPX/FIT/TCX,
@@ -650,7 +651,8 @@ def simulate_running_strategy(
     weighted_gap_speed_sum = 0.0
     p4_time_sum = 0.0
 
-    base_wind_ms = float(wind_speed_kmh) / 3.6
+    w_exp = max(0.20, min(1.00, float(wind_exposure if wind_exposure is not None else DEFAULT_WIND_EXPOSURE)))
+    base_wind_ms = (float(wind_speed_kmh) * w_exp) / 3.6
     base_wind_deg = float(wind_from_deg)
 
     for seg in segments:
@@ -671,7 +673,7 @@ def simulate_running_strategy(
             hw_rec = hourly_weather[hr_idx]
             seg_temp = float(hw_rec.get("temp_c", seg_temp))
             seg_hum = float(hw_rec.get("humidity_pct", seg_hum))
-            seg_wind_ms = float(hw_rec.get("wind_kmh", wind_speed_kmh)) / 3.6
+            seg_wind_ms = (float(hw_rec.get("wind_kmh", wind_speed_kmh)) * w_exp) / 3.6
             seg_wind_deg = float(hw_rec.get("wind_deg", seg_wind_deg))
 
         rho = calc_air_density(altitude_m=ele_m, temp_c=seg_temp, rel_humidity_pct=seg_hum)
