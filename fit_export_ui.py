@@ -176,17 +176,8 @@ def render_garmin_fit_export_panel(
         f"Incluye ruta GPS suavizada + Virtual Partner + **{bundle['num_steps']} alertas GPS de intensidad por segmento**{nut_txt}."
     )
 
-    # Previsualización exacta de todas las alertas GPS (Up Ahead / Course Points)
-    with st.expander(
-        f"👁️ Ver las {bundle['num_total_alerts']} alertas GPS exactas que recibirá el reloj en el circuito",
-        expanded=False,
-    ):
-        st.dataframe(pd.DataFrame(bundle["preview_rows"]), use_container_width=True, hide_index=True)
-
-    # Guía rápida de instalación en el dispositivo
-    with st.expander("📖 Cómo cargar el .FIT Course en Garmin (Edge / Forerunner / Fenix) y consejo de salida", expanded=False):
-        st.markdown(
-            """
+    # Previsualización de alertas GPS + guía (evitar st.expander anidado cuando compact=True)
+    _guide_md = """
             **Opción A — Por USB (100% conserva todos los Course Points y Virtual Partner):**
             - Conecta tu Garmin al PC/Mac y copia el archivo `.fit` dentro de la carpeta **`GARMIN/NewFiles`**.
             - Al desconectar aparecerá listo en **Navegación → Trayectos** (con la pantalla *Más adelante / Up Ahead* y el *Virtual Partner* activos).
@@ -198,4 +189,21 @@ def render_garmin_fit_export_panel(
             - Cuando el reloj te pregunte *«¿Navegar al inicio?»*, elige **NO**.
             - En cuanto entres al circuito real, el GPS detecta tu ubicación (*«Trayecto encontrado»*) y **todas las alertas de intensidad y nutrición saltan en el punto exacto del recorrido**, sin desfases.
             """
-        )
+    if compact:
+        t_al, t_gd = st.tabs([
+            f"👁️ Ver {bundle['num_total_alerts']} alertas GPS",
+            "📖 Cómo cargar en Garmin",
+        ])
+        with t_al:
+            st.dataframe(pd.DataFrame(bundle["preview_rows"]), use_container_width=True, hide_index=True)
+        with t_gd:
+            st.markdown(_guide_md)
+    else:
+        with st.expander(
+            f"👁️ Ver las {bundle['num_total_alerts']} alertas GPS exactas que recibirá el reloj en el circuito",
+            expanded=False,
+        ):
+            st.dataframe(pd.DataFrame(bundle["preview_rows"]), use_container_width=True, hide_index=True)
+
+        with st.expander("📖 Cómo cargar el .FIT Course en Garmin (Edge / Forerunner / Fenix) y consejo de salida", expanded=False):
+            st.markdown(_guide_md)
