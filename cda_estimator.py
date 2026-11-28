@@ -203,7 +203,7 @@ def _filter_cycling_session_points(pts: list, sessions: list) -> tuple:
     aísla automáticamente ÚNICAMENTE los puntos GPS del segmento de Ciclismo (sport == 'cycling' o código 2).
     Retorna (pts_filtrados, meta_sesion_dict).
     """
-    meta = {"is_multisport": False, "cycling_session": None, "sessions_count": len(sessions)}
+    meta = {"is_multisport": False, "cycling_session": None, "primary_session": None, "sessions_count": len(sessions)}
     if not sessions or not pts:
         return pts, meta
 
@@ -224,9 +224,18 @@ def _filter_cycling_session_points(pts: list, sessions: list) -> tuple:
             if len(filtered) >= 10:
                 meta["is_multisport"] = True
                 meta["cycling_session"] = best_c
+                meta["primary_session"] = best_c
                 return filtered, meta
     elif len(cycling_sessions) == 1:
         meta["cycling_session"] = cycling_sessions[0]
+        meta["primary_session"] = cycling_sessions[0]
+    elif len(sessions) >= 1:
+        # Para archivos mono-deporte (ej. Running .FIT) o cursos, guardar la sesión principal
+        best_s = max(
+            sessions,
+            key=lambda s: (float(s.get("total_distance") or 0.0), float(s.get("total_elapsed_time") or 0.0)),
+        )
+        meta["primary_session"] = best_s
 
     return pts, meta
 
@@ -240,6 +249,7 @@ def _parse_fit_with_fitdecode(file_bytes: bytes) -> tuple:
 
     pts = []
     sessions = []
+    laps_meta = []
     fit_name = "Actividad FIT"
     crc_opt = getattr(fitdecode, "CrcCheck", None)
     reader_kwargs = {"check_crc": crc_opt.DISABLED} if crc_opt is not None else {}
@@ -252,6 +262,16 @@ def _parse_fit_with_fitdecode(file_bytes: bytes) -> tuple:
                 c_name = frame.get_value("name", fallback=None)
                 if c_name:
                     fit_name = str(c_name).strip()
+            elif frame.name == "lap":
+                l_asc = frame.get_value("total_ascent", fallback=None)
+                l_desc = frame.get_value("total_descent", fallback=None)
+                l_dist = frame.get_value("total_distance", fallback=None)
+                if l_asc is not None or l_desc is not None:
+                    laps_meta.append({
+                        "total_ascent": float(l_asc) if l_asc is not None else 0.0,
+                        "total_descent": float(l_desc) if l_desc is not None else 0.0,
+                        "total_distance": float(l_dist) if l_dist is not None else 0.0,
+                    })
             elif frame.name == "session":
                 sport_val = frame.get_value("sport", fallback=None)
                 s_start = frame.get_value("start_time", fallback=None)
@@ -260,6 +280,7 @@ def _parse_fit_with_fitdecode(file_bytes: bytes) -> tuple:
                 s_timer = frame.get_value("total_timer_time", fallback=None)
                 s_dist = frame.get_value("total_distance", fallback=None)
                 s_ascent = frame.get_value("total_ascent", fallback=None)
+                s_descent = frame.get_value("total_descent", fallback=None)
                 s_avg_p = frame.get_value("avg_power", fallback=None)
                 s_np = frame.get_value("normalized_power", fallback=None)
                 s_avg_t = frame.get_value("avg_temperature", fallback=None)
@@ -284,6 +305,7 @@ def _parse_fit_with_fitdecode(file_bytes: bytes) -> tuple:
                     "total_timer_time": float(s_timer) if s_timer is not None else None,
                     "total_distance": float(s_dist) if s_dist is not None else None,
                     "total_ascent": float(s_ascent) if s_ascent is not None else None,
+                    "total_descent": float(s_descent) if s_descent is not None else None,
                     "avg_power": float(s_avg_p) if s_avg_p is not None else None,
                     "normalized_power": float(s_np) if s_np is not None else None,
                     "avg_temperature": float(s_avg_t) if s_avg_t is not None else None,
@@ -321,6 +343,20 @@ def _parse_fit_with_fitdecode(file_bytes: bytes) -> tuple:
                     "temp_c": float(temp) if temp is not None else None,
                 })
 
+    if not sessions and laps_meta:
+        sessions.append({
+            "sport": "",
+            "start_time": None,
+            "end_time": None,
+            "total_elapsed_time": None,
+            "total_timer_time": None,
+            "total_distance": sum(l["total_distance"] for l in laps_meta) or None,
+            "total_ascent": sum(l["total_ascent"] for l in laps_meta) or None,
+            "total_descent": sum(l["total_descent"] for l in laps_meta) or None,
+            "avg_power": None,
+            "normalized_power": None,
+            "avg_temperature": None,
+        })
     pts, meta = _filter_cycling_session_points(pts, sessions)
     return fit_name, pts, meta
 
@@ -343,6 +379,7 @@ def _parse_fit_pure_python(file_bytes: bytes) -> tuple:
     local_defs = {}
     pts = []
     sessions = []
+    laps_meta = []
     last_ts_int = 0
 
     BASE_FMT = {
@@ -414,7 +451,7 @@ def _parse_fit_pure_python(file_bytes: bytes) -> tuple:
                 break
             global_num, endian, fields, dev_size = defn
             rec_vals = {}
-            wanted = (253, 0, 1, 2, 5, 6, 7, 13, 73, 78) if global_num == 20 else ((253, 2, 5, 7, 8, 9, 20, 22, 34, 57) if global_num == 18 else ())
+            wanted = (253, 0, 1, 2, 5, 6, 7, 13, 73, 78) if global_num == 20 else ((253, 2, 5, 7, 8, 9, 20, 22, 23, 34, 57) if global_num == 18 else ((9, 21, 22) if global_num == 19 else ()))
             for f_num, f_size, b_type in fields:
                 if pos + f_size > end:
                     pos = end
@@ -444,9 +481,16 @@ def _parse_fit_pure_python(file_bytes: bytes) -> tuple:
                     "total_timer_time": s_timer,
                     "total_distance": s_dist,
                     "total_ascent": float(rec_vals[22]) if 22 in rec_vals else None,
+                    "total_descent": float(rec_vals[23]) if 23 in rec_vals else None,
                     "avg_power": float(rec_vals[20]) if 20 in rec_vals else None,
                     "normalized_power": float(rec_vals[34]) if 34 in rec_vals else None,
                     "avg_temperature": float(rec_vals[57]) if 57 in rec_vals else None,
+                })
+            elif global_num == 19 and (21 in rec_vals or 22 in rec_vals):
+                laps_meta.append({
+                    "total_distance": (rec_vals[9] / 100.0) if 9 in rec_vals else 0.0,
+                    "total_ascent": float(rec_vals[21]) if 21 in rec_vals else 0.0,
+                    "total_descent": float(rec_vals[22]) if 22 in rec_vals else 0.0,
                 })
             elif global_num == 20 and 0 in rec_vals and 1 in rec_vals:
                 if 253 in rec_vals:
@@ -482,6 +526,20 @@ def _parse_fit_pure_python(file_bytes: bytes) -> tuple:
                     "temp_c": temp,
                 })
 
+    if not sessions and laps_meta:
+        sessions.append({
+            "sport": "",
+            "start_time": None,
+            "end_time": None,
+            "total_elapsed_time": None,
+            "total_timer_time": None,
+            "total_distance": sum(l["total_distance"] for l in laps_meta) or None,
+            "total_ascent": sum(l["total_ascent"] for l in laps_meta) or None,
+            "total_descent": sum(l["total_descent"] for l in laps_meta) or None,
+            "avg_power": None,
+            "normalized_power": None,
+            "avg_temperature": None,
+        })
     pts, meta = _filter_cycling_session_points(pts, sessions)
     return "Actividad FIT", pts, meta
 
@@ -498,15 +556,16 @@ def parse_route_from_any_file(file_bytes: bytes, filename: str, laps: int = 1, t
     if ext == "gpx":
         return parse_gpx_bytes(raw_bytes, laps=laps, target_step_m=target_step_m)
 
+    fit_meta = {}
     if ext == "tcx":
         r_name, raw_pts = _parse_tcx_activity(raw_bytes)
     elif ext == "fit":
         try:
-            r_name, raw_pts, _ = _parse_fit_with_fitdecode(raw_bytes)
+            r_name, raw_pts, fit_meta = _parse_fit_with_fitdecode(raw_bytes)
         except ImportError:
-            r_name, raw_pts, _ = _parse_fit_pure_python(raw_bytes)
+            r_name, raw_pts, fit_meta = _parse_fit_pure_python(raw_bytes)
         except Exception:
-            r_name, raw_pts, _ = _parse_fit_pure_python(raw_bytes)
+            r_name, raw_pts, fit_meta = _parse_fit_pure_python(raw_bytes)
     else:
         raise ValueError(f"Formato no soportado: .{ext}. Sube un archivo .fit, .gpx, .tcx o .zip.")
 
@@ -516,7 +575,22 @@ def parse_route_from_any_file(file_bytes: bytes, filename: str, laps: int = 1, t
     if r_name in ("Actividad FIT", "Actividad TCX"):
         r_name = inner_name.rsplit(".", 1)[0]
 
-    # Rellenar elevaciones faltantes
+    # Verificar si los registros traen distancia acumulada calibrada (Garmin/Wahoo FIT/TCX)
+    valid_d_pts = [p["dist_m"] for p in raw_pts if p.get("dist_m") is not None]
+    use_device_dist = False
+    first_dev_d = 0.0
+    if len(valid_d_pts) >= max(5, int(0.90 * len(raw_pts))):
+        d_span = valid_d_pts[-1] - valid_d_pts[0]
+        if d_span >= 100.0:
+            # Validar contra distancia haversine para descartar encabezados corruptos
+            hav_sum = 0.0
+            for idx_h in range(1, len(raw_pts)):
+                hav_sum += _haversine_m(raw_pts[idx_h - 1]["lat"], raw_pts[idx_h - 1]["lon"], raw_pts[idx_h]["lat"], raw_pts[idx_h]["lon"])
+            if hav_sum > 100.0 and 0.88 <= (d_span / hav_sum) <= 1.12:
+                use_device_dist = True
+                first_dev_d = float(valid_d_pts[0])
+
+    # Rellenar elevaciones faltantes y construir puntos con distancia acumulada exacta
     first_ele = next((p["ele"] for p in raw_pts if p["ele"] is not None), 0.0)
     last_e = first_ele
     lap_pts = []
@@ -525,22 +599,34 @@ def parse_route_from_any_file(file_bytes: bytes, filename: str, laps: int = 1, t
     for p in raw_pts:
         e = p["ele"] if p["ele"] is not None else last_e
         last_e = e
-        if prev_lat is not None:
-            step_d = _haversine_m(prev_lat, prev_lon, p["lat"], p["lon"])
-            if step_d < 0.5:
+        if use_device_dist and p.get("dist_m") is not None:
+            dev_d = max(cum_d, float(p["dist_m"]) - first_dev_d)
+            if prev_lat is not None and (dev_d - cum_d) < 0.5:
                 continue
-            cum_d += step_d
+            cum_d = dev_d
+        else:
+            if prev_lat is not None:
+                step_d = _haversine_m(prev_lat, prev_lon, p["lat"], p["lon"])
+                if step_d < 0.5:
+                    continue
+                cum_d += step_d
         lap_pts.append((p["lat"], p["lon"], e, cum_d))
         prev_lat, prev_lon = p["lat"], p["lon"]
 
     if len(lap_pts) < 2 or cum_d < 100.0:
         raise ValueError("La ruta del archivo es demasiado corta (< 100 metros).")
 
+    primary_sess = (fit_meta or {}).get("primary_session") or (fit_meta or {}).get("cycling_session") or {}
+    off_ascent = primary_sess.get("total_ascent")
+    off_descent = primary_sess.get("total_descent")
+
     return build_route_from_raw_points(
         lap_pts=lap_pts,
         route_name=r_name,
         laps=laps,
         target_step_m=target_step_m,
+        official_ascent_m=off_ascent,
+        official_descent_m=off_descent,
     )
 
 

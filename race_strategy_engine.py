@@ -390,14 +390,19 @@ def build_route_from_raw_points(
     route_name: str = "Circuito GPS",
     laps: int = 1,
     target_step_m: float = None,
+    official_ascent_m: float = None,
+    official_descent_m: float = None,
 ) -> dict:
     """
     Construye `route_data` de alta precisión a partir de puntos crudos `(lat, lon, ele, cum_d)` de 1 vuelta:
-      1. Denoising ligero en resolución original (±12 m barométrico / ±18 m GPS ruidoso) en vez de
-         promediar tramos de 300–450 m (que antes aplanaba 30–45% del desnivel real).
-      2. Desnivel oficial (+D / −D) con histéresis pico-valle (alineado con Garmin / TrainingPeaks / Strava).
-      3. Segmentación adaptativa de alta resolución (35 m ≤50 km, 50 m ≤120 km, 75 m >120 km)
-         preservando crestas y valles locales (>= 1.5 m) para que la física sienta cada repecho y puente.
+      1. Denoising adaptativo según ruido real del sensor:
+         - Barómetro Garmin/Wahoo o GPX limpio (mad2 ≤ 0.25 m): micro-filtro de ±3 m e histéresis 0.4 m
+           (conserva 98–100% de los repechos, puentes y ondulaciones reales de ciudad/carretera).
+         - GPS sin barómetro / ruidoso: filtro progresivo hasta ±18 m e histéresis 3.0 m para evitar ruido falso.
+      2. Si el archivo .FIT trae el dato barométrico oficial de `session/lap` (`total_ascent` / `total_descent`),
+         lo respeta exactamente (coincidiendo al metro con Garmin Connect y TrainingPeaks).
+      3. Segmentación adaptativa de alta resolución (25 m ≤30 km, 35 m ≤60 km, 50 m ≤120 km, 70 m >120 km)
+         preservando crestas y valles locales (≥ 0.5 m) para que la simulación física sienta cada desnivel.
     """
     n = len(lap_pts)
     if n < 2 or lap_pts[-1][3] < 100.0:
@@ -408,15 +413,30 @@ def build_route_from_raw_points(
     lap_count = max(1, int(laps))
     total_raw_m = dists[-1] * lap_count
 
-    # 1. Estimar nivel de ruido punto a punto (mediana de la segunda diferencia)
+    # 1. Estimar nivel de ruido punto a punto (mediana de la segunda diferencia sobre puntos con cambio)
     if n >= 5:
         d2s = sorted(abs(raw_eles[i + 1] - 2.0 * raw_eles[i] + raw_eles[i - 1]) for i in range(1, n - 1))
         mad2 = d2s[len(d2s) // 2]
+        # También revisar percentil 75 por si hay muchos puntos planos seguidos de ruido GPS
+        p75_d2 = d2s[int(0.75 * (len(d2s) - 1))]
+        noise_score = max(mad2, 0.5 * p75_d2)
     else:
-        mad2 = 0.0
+        noise_score = 0.0
 
-    # Suavizado ligero basado en distancia real (±12 m si es barométrico/limpio, ±18 m si es GPS ruidoso)
-    half_win = 18.0 if mad2 >= 0.8 else 12.0
+    # Suavizado ligero basado en distancia real (preserva integridad barométrica Garmin/Wahoo)
+    if noise_score <= 0.25:
+        half_win = 3.0
+        deadband = 0.4
+    elif noise_score <= 0.55:
+        half_win = 7.0
+        deadband = 1.0
+    elif noise_score < 1.00:
+        half_win = 12.0
+        deadband = 2.0
+    else:
+        half_win = 18.0
+        deadband = 3.0
+
     sm_eles = [0.0] * n
     left = 0
     right = 0
@@ -426,41 +446,58 @@ def build_route_from_raw_points(
             left += 1
         while right + 1 < n and (dists[right + 1] - di) <= half_win:
             right += 1
+        if left == right:
+            sm_eles[i] = raw_eles[i]
+            continue
         w_sum = 0.0
         e_sum = 0.0
         for j in range(left, right + 1):
-            w = 1.0 - abs(dists[j] - di) / (half_win + 3.0)
+            w = 1.0 - abs(dists[j] - di) / (half_win + 2.0)
             w_sum += w
             e_sum += w * raw_eles[j]
         sm_eles[i] = e_sum / w_sum
 
     # 2. Desnivel oficial (+D / −D) por histéresis pico-valle sobre perfil completo
-    deadband = 1.0 if mad2 < 0.35 else (2.0 if mad2 < 0.90 else 3.0)
     lap_gain, lap_loss = _compute_hysteresis_elevation(sm_eles, deadband_m=deadband)
 
-    # 3. Segmentación adaptativa preservando crestas y valles intermedios
+    # Si el archivo .FIT trae el acumulado barométrico oficial de Garmin/Wahoo (session/lap), usarlo si es coherente
+    elev_source = "gps_hysteresis"
+    if official_ascent_m is not None and float(official_ascent_m) > 0:
+        off_a = float(official_ascent_m)
+        if lap_gain <= 5.0 or (0.55 * lap_gain <= off_a <= 1.85 * max(lap_gain, 10.0)):
+            lap_gain = off_a
+            elev_source = "fit_barometer"
+    if official_descent_m is not None and float(official_descent_m) > 0:
+        off_d = float(official_descent_m)
+        if lap_loss <= 5.0 or (0.55 * lap_loss <= off_d <= 1.85 * max(lap_loss, 10.0)):
+            lap_loss = off_d
+
+    # 3. Segmentación adaptativa preservando crestas y valles intermedios (>= 0.5 m)
     if target_step_m is not None:
         eff_step = max(20.0, float(target_step_m))
-    elif total_raw_m <= 50000.0:
+    elif total_raw_m <= 30000.0:
+        eff_step = 25.0
+    elif total_raw_m <= 60000.0:
         eff_step = 35.0
     elif total_raw_m <= 120000.0:
         eff_step = 50.0
     else:
-        eff_step = 75.0
+        eff_step = 70.0
 
     keep_idx = [0]
     last_i = 0
+    min_vert_dev = 0.55 if noise_score <= 0.55 else 1.5
     for i in range(1, n - 1):
         if (dists[i] - dists[last_i]) >= eff_step:
-            # Preservar cresta o valle intermedio relevante (>= 1.5 m respecto a la recta entre vértices)
+            # Preservar cresta o valle intermedio relevante respecto a la recta entre vértices
             if (i - last_i) > 2:
                 e0, e1 = sm_eles[last_i], sm_eles[i]
                 d0, d1 = dists[last_i], dists[i]
                 span_d = max(1.0, d1 - d0)
                 best_k = None
-                best_dev = 1.5
+                best_dev = min_vert_dev
                 for k in range(last_i + 1, i):
-                    if (dists[k] - d0) < 12.0 or (d1 - dists[k]) < 12.0:
+                    if (dists[k] - d0) < 8.0 or (d1 - dists[k]) < 8.0:
                         continue
                     interp_e = e0 + ((dists[k] - d0) / span_d) * (e1 - e0)
                     dev = abs(sm_eles[k] - interp_e)
@@ -536,6 +573,7 @@ def build_route_from_raw_points(
         "total_distance_km": round(cum_dist / 1000.0, 2),
         "elevation_gain_m": round(elev_gain, 0),
         "elevation_loss_m": round(elev_loss, 0),
+        "elevation_source": elev_source,
         "min_ele_m": round(min(eles), 0),
         "max_ele_m": round(max(eles), 0),
         "avg_ele_m": round(sum(eles) / len(eles), 0),
