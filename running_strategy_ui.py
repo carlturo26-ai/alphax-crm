@@ -606,6 +606,7 @@ def _build_run_ctx_from_saved(sc, ath_defaults: dict) -> tuple:
         "humidity_pct": humidity_pct,
         "wind_kmh": wind_kmh,
         "wind_deg": wind_deg,
+        "wind_exposure": float(cfg.get("wind_exposure", DEFAULT_WIND_EXPOSURE)),
         "home_altitude_m": home_alt,
         "trained_temp_c": trained_temp,
         "trained_humidity_pct": trained_hum,
@@ -651,6 +652,7 @@ def _save_running_scenario_to_db(
         "run_cp_w": ctx["run_cp_w"],
         "target_pct_rcp": ctx["target_pct_rcp"],
         "target_re": ctx.get("target_re", s.get("target_re")),
+        "re_eff": float(s.get("re_eff") or 0.95),
         "course_re": s.get("course_re"),
         "avg_pace_str": s["avg_pace_str"],
         "avg_gap_str": s["avg_gap_str"],
@@ -665,6 +667,7 @@ def _save_running_scenario_to_db(
         "humidity_pct": ctx["humidity_pct"],
         "wind_kmh": ctx["wind_kmh"],
         "wind_deg": ctx["wind_deg"],
+        "wind_exposure": float(ctx.get("wind_exposure", DEFAULT_WIND_EXPOSURE)),
         "home_altitude_m": ctx["home_altitude_m"],
         "trained_temp_c": ctx.get("trained_temp_c", 19.0),
         "trained_humidity_pct": ctx.get("trained_humidity_pct", 70.0),
@@ -693,10 +696,10 @@ def _save_running_scenario_to_db(
             intensity_factor=float(s["intensity_factor"]),
             tss=float(s["rtss"]),
             cda=float(s["cda_run"]),
-            crr=float(s["re_eff"]),
             total_mass_kg=float(ctx["runner_weight_kg"]),
             config_json=json.dumps(cfg_payload, ensure_ascii=False),
             splits_json=json.dumps(clean_splits, ensure_ascii=False),
+            created_at=datetime.now(),
         )
         s_db.add(rec)
         s_db.commit()
@@ -1899,6 +1902,7 @@ def render_running_strategy_section(
         "humidity_pct": humidity_pct,
         "wind_kmh": wind_kmh,
         "wind_deg": wind_deg,
+        "wind_exposure": run_wind_exposure,
         "home_altitude_m": home_alt,
         "trained_temp_c": trained_temp_c,
         "trained_humidity_pct": trained_humidity_pct,
@@ -2084,6 +2088,9 @@ def render_running_strategy_section(
     with cs2:
         st.markdown("<div style='height:27px;'></div>", unsafe_allow_html=True)
         if st.button("💾 Guardar Escenario Running", type="primary", use_container_width=True, key=f"run_save_btn_{member_id}_{route_sig}"):
-            _save_running_scenario_to_db(member_id, sc_name, route_data, sim, active_ctx, source_tag="running_simulator")
-            st.toast(f"Plan Running guardado para {ath['name']} (visible en CRM y App Atleta)!", icon="✅")
-            st.rerun()
+            try:
+                _save_running_scenario_to_db(member_id, sc_name, route_data, sim, active_ctx, source_tag="running_simulator")
+                st.toast(f"Plan Running guardado para {ath['name']} (visible en CRM y App Atleta)!", icon="✅")
+                st.rerun()
+            except Exception as save_r_err:
+                st.error(f"⚠️ No se pudo guardar el escenario Running: {save_r_err}")
