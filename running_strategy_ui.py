@@ -587,6 +587,7 @@ def _build_run_ctx_from_saved(sc, ath_defaults: dict) -> tuple:
         base_shoe_name=shoe_name,
         trained_temp_c=trained_temp,
         trained_humidity_pct=trained_hum,
+        wind_exposure=float(cfg.get("wind_exposure", DEFAULT_WIND_EXPOSURE)),
     )
 
     ctx = {

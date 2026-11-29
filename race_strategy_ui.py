@@ -280,6 +280,8 @@ def _build_ctx_from_saved_scenario(sc, ath_defaults: dict) -> tuple:
     humidity_pct = float(cfg.get("humidity_pct") if cfg.get("humidity_pct") is not None else 65.0)
     wind_kmh = float(cfg.get("wind_kmh") if cfg.get("wind_kmh") is not None else 8.0)
     wind_deg = float(cfg.get("wind_deg") if cfg.get("wind_deg") is not None else 45.0)
+    wind_exposure = float(cfg.get("wind_exposure") if cfg.get("wind_exposure") is not None else DEFAULT_WIND_EXPOSURE)
+    max_climb_pct = float(cfg.get("max_climb_pct") if cfg.get("max_climb_pct") is not None else 1.05)
 
     strat_label = str(cfg.get("strategy") or "⚡ Óptimo AlphaX (Variable por Pendiente y Viento)")
     if "Constante" in strat_label:
@@ -299,8 +301,8 @@ def _build_ctx_from_saved_scenario(sc, ath_defaults: dict) -> tuple:
         route_sig=route_sig, route_data=route_data, rider_weight_kg=rider_weight,
         ftp_w=ftp_w, target_if=saved_if, equipment=equipment,
         temp_c=temp_c, humidity_pct=humidity_pct, wind_kmh=wind_kmh, wind_deg=wind_deg,
-        strategy=strategy_code, max_climb_pct=1.05, max_desc_kmh=68.0,
-        split_step_km=5.0, hourly_weather=None,
+        strategy=strategy_code, max_climb_pct=max_climb_pct, max_desc_kmh=68.0,
+        split_step_km=5.0, hourly_weather=None, wind_exposure=wind_exposure,
     )
     ctx = {
         "sim": sim,
@@ -315,9 +317,10 @@ def _build_ctx_from_saved_scenario(sc, ath_defaults: dict) -> tuple:
         "humidity_pct": humidity_pct,
         "wind_kmh": wind_kmh,
         "wind_deg": wind_deg,
+        "wind_exposure": wind_exposure,
         "strategy_code": strategy_code,
         "strat_label": strat_label,
-        "max_climb_pct": 1.05,
+        "max_climb_pct": max_climb_pct,
         "max_desc_kmh": 68.0,
         "split_step_km": 5.0,
         "active_hourly_weather": None,
@@ -1923,6 +1926,58 @@ def render_saved_scenarios_library(
             """
         )
 
+    # ── RECONSTRUCCIÓN FÍSICA COMPLETA PARA MAPA GPS + ALTIMETRÍA + ZOOM DE POTENCIA/RITMO ──
+    _rd_sav = None
+    _ctx_sav = None
+    _sav_sport = "running" if is_run_sel else "cycling"
+    _sav_thr = 285.0 if is_run_sel else 250.0
+    _sav_split_km = 2.0 if is_run_sel else 5.0
+    _sav_fit_metric = "pace" if is_run_sel else "power"
+    try:
+        if is_run_sel:
+            from running_strategy_ui import _build_run_ctx_from_saved, _load_running_athlete_defaults
+            _run_ath_def = _load_running_athlete_defaults(member_id)
+            _, _rd_sav, _ctx_sav = _build_run_ctx_from_saved(sel_sc, _run_ath_def)
+            _sav_fit_metric = "power" if _ctx_sav.get("mode") == "stryd" else "pace"
+            _sav_thr = float(_ctx_sav.get("run_cp_w") or 285.0)
+            _sav_split_km = float(_ctx_sav.get("split_interval_km") or 2.0)
+        else:
+            _cyc_ath_def = _load_athlete_defaults(member_id)
+            _, _rd_sav, _ctx_sav = _build_ctx_from_saved_scenario(sel_sc, _cyc_ath_def)
+            _sav_fit_metric = "power"
+            _sav_thr = float(_ctx_sav.get("ftp_w") or 250.0)
+            _sav_split_km = float(_ctx_sav.get("split_step_km") or 5.0)
+    except Exception:
+        _rd_sav = None
+        _ctx_sav = None
+
+    if _rd_sav and _ctx_sav and _ctx_sav.get("sim"):
+        _sav_sim = _ctx_sav["sim"]
+        _sav_w_deg = float(_ctx_sav.get("wind_deg", sel_cfg.get("wind_deg") or 45.0))
+        _sav_w_kmh = float(_ctx_sav.get("wind_kmh", sel_cfg.get("wind_kmh") or 8.0))
+
+        st.markdown("#### 🗺️ Mapa GPS Real, Planimetría y Altimetría Sincronizada")
+        render_synced_elevation_planimetry_widget(
+            route_data=_rd_sav,
+            height=510 if is_athlete_portal else 555,
+            sim=_sav_sim,
+            sport=_sav_sport,
+            wind_from_deg=_sav_w_deg,
+            wind_kmh=_sav_w_kmh,
+        )
+
+        st.markdown(
+            "#### 🔍 Altimetría + Potencia / Ritmo Objetivo por Segmento (Haz Zoom en cualquier Puerto o Tramo)"
+            if is_run_sel
+            else "#### 🔍 Altimetría + Potencia Objetivo por Segmento (Haz Zoom en cualquier Puerto o Tramo)"
+        )
+        render_interactive_pacing_zoom_widget(
+            _sav_sim,
+            sport=_sav_sport,
+            ftp_or_rcp=_sav_thr,
+            height=495 if is_athlete_portal else 530,
+        )
+
     # ── ESTRATEGIA NUTRICIONAL E HIDRATACIÓN COMPLETA ────────────────
     bottles_750 = max(1, int(math.ceil((float(sel_nut.get("fluid_total_l", 0.0)) * 1000.0) / 750.0)))
     cho_per_20m = int(round(float(sel_nut.get("cho_g_per_h", 75)) / 3.0))
@@ -2020,7 +2075,8 @@ def render_saved_scenarios_library(
                     """
                 )
 
-        st.plotly_chart(_build_saved_splits_pacing_chart(sel_splits, sel_sc.scenario_name, is_running=is_run_sel), use_container_width=True)
+        if not (_rd_sav and _ctx_sav and _ctx_sav.get("sim")):
+            st.plotly_chart(_build_saved_splits_pacing_chart(sel_splits, sel_sc.scenario_name, is_running=is_run_sel), use_container_width=True)
         df_sp = pd.DataFrame(sel_splits)
         st.dataframe(df_sp, use_container_width=True, hide_index=True)
     else:
@@ -2188,21 +2244,22 @@ def render_saved_scenarios_library(
         # Exportación directa a Garmin .FIT Course desde la biblioteca de escenarios guardados
         with st.expander("⌚ Exportar este Plan al Reloj (Garmin .FIT Course — Trayecto + Virtual Partner)", expanded=False):
             try:
-                if is_run_sel:
-                    from running_strategy_ui import _build_run_ctx_from_saved, _load_running_athlete_defaults
-                    _run_ath_def = _load_running_athlete_defaults(member_id)
-                    _, _rd_sav, _ctx_sav = _build_run_ctx_from_saved(sel_sc, _run_ath_def)
-                    _fit_sport = "running"
-                    _fit_metric = "power" if _ctx_sav.get("mode") == "stryd" else "pace"
-                    _fit_thr = float(_ctx_sav.get("run_cp_w") or 285.0)
-                    _fit_split_km = float(_ctx_sav.get("split_interval_km") or 2.0)
-                else:
-                    _cyc_ath_def = _load_athlete_defaults(member_id)
-                    _, _rd_sav, _ctx_sav = _build_ctx_from_saved_scenario(sel_sc, _cyc_ath_def)
-                    _fit_sport = "cycling"
-                    _fit_metric = "power"
-                    _fit_thr = float(_ctx_sav.get("ftp_w") or 250.0)
-                    _fit_split_km = float(_ctx_sav.get("split_step_km") or 5.0)
+                if not (_rd_sav and _ctx_sav and _ctx_sav.get("sim")):
+                    if is_run_sel:
+                        from running_strategy_ui import _build_run_ctx_from_saved, _load_running_athlete_defaults
+                        _run_ath_def = _load_running_athlete_defaults(member_id)
+                        _, _rd_sav, _ctx_sav = _build_run_ctx_from_saved(sel_sc, _run_ath_def)
+                        _sav_sport = "running"
+                        _sav_fit_metric = "power" if _ctx_sav.get("mode") == "stryd" else "pace"
+                        _sav_thr = float(_ctx_sav.get("run_cp_w") or 285.0)
+                        _sav_split_km = float(_ctx_sav.get("split_interval_km") or 2.0)
+                    else:
+                        _cyc_ath_def = _load_athlete_defaults(member_id)
+                        _, _rd_sav, _ctx_sav = _build_ctx_from_saved_scenario(sel_sc, _cyc_ath_def)
+                        _sav_sport = "cycling"
+                        _sav_fit_metric = "power"
+                        _sav_thr = float(_ctx_sav.get("ftp_w") or 250.0)
+                        _sav_split_km = float(_ctx_sav.get("split_step_km") or 5.0)
 
                 if _rd_sav.get("reconstructed_from_splits"):
                     st.warning(
@@ -2213,11 +2270,11 @@ def render_saved_scenarios_library(
                 render_garmin_fit_export_panel(
                     plan_name=str(sel_sc.scenario_name or sel_sc.route_name or f"AlphaX_{sel_sc.id}"),
                     sim_segments=_ctx_sav["sim"]["segments"],
-                    sport=_fit_sport,
-                    default_target_metric=_fit_metric,
-                    ref_threshold_w=_fit_thr,
+                    sport=_sav_sport,
+                    default_target_metric=_sav_fit_metric,
+                    ref_threshold_w=_sav_thr,
                     nutrition=_ctx_sav.get("nut") or sel_nut,
-                    default_split_km=_fit_split_km,
+                    default_split_km=_sav_split_km,
                     key_prefix=f"sav_fit_{key_prefix}_{sel_sc.id}",
                     compact=True,
                 )
@@ -2261,7 +2318,7 @@ def render_race_strategy_page():
                     margin-bottom: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.45);">
             <div style="color:#00EEFF; font-size:1.45rem; font-weight:900; letter-spacing:0.4px;">
                 🏁 ALPHAX RACE SPLIT <span style="color:#FFFFFF; font-weight:400; font-size:1.05rem;">| Simulador de Ciclismo & Running (FIT / GPX / TCX)</span>
-                <span style="background:rgba(0,238,255,0.14); color:#00EEFF; font-size:0.68rem; font-weight:800; padding:2px 8px; border-radius:10px; margin-left:6px; vertical-align:middle;">v2.31</span>
+                <span style="background:rgba(0,238,255,0.14); color:#00EEFF; font-size:0.68rem; font-weight:800; padding:2px 8px; border-radius:10px; margin-left:6px; vertical-align:middle;">v2.32</span>
             </div>
             <div style="color:#94A3B8; font-size:0.84rem; margin-top:3px;">
                 Planifica carreras de <b>Ciclismo</b> (Potencia, CdA, viento) y <b>Running</b> (5K–42K por Ritmo/PB o Potencia Stryd, desnivel GAP y geles) sobre cualquier circuito GPX/FIT.
@@ -3208,6 +3265,8 @@ def render_race_strategy_page():
                         "humidity_pct": humidity_pct,
                         "wind_kmh": wind_kmh,
                         "wind_deg": wind_deg,
+                        "wind_exposure": wind_exposure,
+                        "max_climb_pct": max_climb_pct,
                         "rider_weight_kg": rider_weight,
                         "rider_height_cm": rider_height,
                         "ftp_w": ftp_w,
@@ -4105,6 +4164,8 @@ def render_race_strategy_page():
                                         "humidity_pct": humidity_pct,
                                         "wind_kmh": sel_wind,
                                         "wind_deg": wind_deg,
+                                        "wind_exposure": wind_exposure_ctx,
+                                        "max_climb_pct": max_climb_pct,
                                         "rider_weight_kg": sel_rw,
                                         "ftp_w": round(ftp_ref, 1),
                                         "target_if": round(eff_if_exact, 3),
