@@ -221,6 +221,8 @@ p, label, span, .stMarkdown, h1, h2, h3, h4, h5, h6 { color: #00EEFF !important;
 /* Sidebar and inputs to fit theme */
 section[data-testid="stSidebar"] { background-color: #0a0a0a !important; border-right: 1px solid rgba(0, 238, 255, 0.2); }
 .stDataFrame, .stTextInput > div > div > input, .stSelectbox > div > div > div, .stNumberInput > div > div > input, .stDateInput input { color: #FFFFFF !important; caret-color: #00EEFF; }
+/* Ocultar aviso "Press Enter to submit form" que se superpone en campos numéricos/texto */
+[data-testid="InputInstructions"], div[data-testid="stNumberInput"] [data-testid="InputInstructions"], div[data-testid="stTextInput"] [data-testid="InputInstructions"] { display: none !important; }
 div[data-baseweb="select"] > div { background-color: #121212 !important; border-color: #00EEFF !important; }
 div[data-baseweb="menu"], div[role="listbox"], div[role="option"] { background-color: #121212 !important; color: #FFFFFF !important; }
 div[role="option"]:hover, div[role="option"][aria-selected="true"] { background-color: #00EEFF !important; color: #000000 !important; }

@@ -173,6 +173,12 @@ body, .stApp {
 /* Limpieza de cabecera de Streamlit */
 header[data-testid="stHeader"] { background: transparent !important; }
 footer { visibility: hidden !important; }
+/* Ocultar aviso "Press Enter to submit form" que se superpone en campos numéricos/texto */
+[data-testid="InputInstructions"],
+div[data-testid="stNumberInput"] [data-testid="InputInstructions"],
+div[data-testid="stTextInput"] [data-testid="InputInstructions"] {
+    display: none !important;
+}
 /* Controles de Entrada (Inputs oscuros modernos) */
 div[data-baseweb="input"] > div, div[data-baseweb="base-input"] {
     background-color: rgba(18, 22, 34, 0.85) !important;

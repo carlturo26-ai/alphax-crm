@@ -514,18 +514,18 @@ def render_athlete_biometric_profile_editor(
                 in_city = st.text_input(
                     "📍 Ciudad / País donde vives *",
                     value=m_data["city"],
-                    placeholder="Ej. Rionegro, Colombia / Medellín / Bogotá",
+                    placeholder="Ej. Rionegro, Colombia",
                     key=f"{key_prefix}_ct_{member_id}",
                 )
             with c_loc3:
                 in_alt = st.number_input(
-                    "🏔️ Altitud donde vives (msnm) *",
+                    "🏔️ Altitud (msnm) *",
                     min_value=0,
                     max_value=4500,
                     value=_safe_num(m_data["altitude_m"], 0, 4500, as_int=True),
                     step=50,
-                    placeholder="Ej. 2130 (Rionegro) / 1495 (Medellín)",
-                    help="Cartagena ~2m · Cali ~1000m · Medellín ~1495m · Rionegro ~2130m · Bogotá ~2640m.",
+                    placeholder="Ej. 2130",
+                    help="Altitud aproximada donde vives: Cartagena ~2m · Cali ~1000m · Medellín ~1495m · Rionegro ~2130m · Bogotá ~2640m.",
                     key=f"{key_prefix}_alt_{member_id}",
                 )
 
