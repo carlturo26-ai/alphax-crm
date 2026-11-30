@@ -62,21 +62,21 @@ RUNNING_RACE_PRESETS: Dict[str, Dict] = {
     "5K (Carrera Rápida)": {
         "dist_km": 5.0,
         "default_pct_rcp": 103.0,
-        "split_km": 1.0,
+        "split_km": 5.0,
         "post_bike_fatigue": 0.0,
         "desc": "Esfuerzo por encima de umbral / rCP (102–105% rCP).",
     },
     "10K (Asfalto)": {
         "dist_km": 10.0,
         "default_pct_rcp": 98.5,
-        "split_km": 1.0,
+        "split_km": 5.0,
         "post_bike_fatigue": 0.0,
         "desc": "Muy cercano a umbral LT2 / rCP (97–100% rCP).",
     },
     "21.1K Media Maratón": {
         "dist_km": 21.0975,
         "default_pct_rcp": 93.0,
-        "split_km": 2.0,
+        "split_km": 5.0,
         "post_bike_fatigue": 0.0,
         "desc": "Ritmo sostenido sub-umbral (91–94% rCP, Palladino Riegel -0.09/-0.10).",
     },
@@ -90,14 +90,14 @@ RUNNING_RACE_PRESETS: Dict[str, Dict] = {
     "10K Triatlón Olímpico (Post-Bici)": {
         "dist_km": 10.0,
         "default_pct_rcp": 93.0,
-        "split_km": 1.0,
+        "split_km": 5.0,
         "post_bike_fatigue": 0.045,
         "desc": "Incluye fatiga neuromuscular post-ciclismo (~4.5%).",
     },
     "21.1K Ironman 70.3 (Post-Bici)": {
         "dist_km": 21.0975,
         "default_pct_rcp": 86.5,
-        "split_km": 2.0,
+        "split_km": 5.0,
         "post_bike_fatigue": 0.060,
         "desc": "Media maratón tras 90 km en bici (~6% fatiga acumulada).",
     },
@@ -111,7 +111,7 @@ RUNNING_RACE_PRESETS: Dict[str, Dict] = {
     "Trail / Carrera de Montaña": {
         "dist_km": 21.0,
         "default_pct_rcp": 84.0,
-        "split_km": 2.0,
+        "split_km": 5.0,
         "post_bike_fatigue": 0.0,
         "desc": "Prioriza esfuerzo/GAP constante en subidas y control excéntrico.",
     },
@@ -548,6 +548,80 @@ def calculate_running_nutrition(
     }
 
 
+def build_running_splits_table(
+    seg_results: List[Dict],
+    total_dist_km: float,
+    split_interval_km: float = 5.0,
+    ref_rcp: float = 285.0,
+    nutrition: Optional[Dict] = None,
+) -> List[Dict]:
+    """Construye la tabla de splits de Running cada `split_interval_km` (5 / 10 / 15 / 20 km)."""
+    step_km = max(1.0, float(split_interval_km))
+    n_bins = max(1, int(math.ceil(total_dist_km / step_km)))
+    splits: List[Dict] = []
+    gel_sched = (nutrition or {}).get("gel_schedule", [])
+    safe_rcp = max(100.0, float(ref_rcp or 285.0))
+
+    for b in range(n_bins):
+        k0 = b * step_km
+        k1 = min(total_dist_km, (b + 1) * step_km)
+        if k1 - k0 < 0.08:
+            continue
+        bin_segs = [sg for sg in seg_results if k0 <= sg["dist_km"] < k1 or (b == n_bins - 1 and sg["dist_km"] >= k0)]
+        if not bin_segs:
+            continue
+
+        b_time = sum(sg["dt_s"] for sg in bin_segs)
+        b_dist_m = sum(sg["speed_ms"] * sg["dt_s"] for sg in bin_segs)
+        b_v = b_dist_m / max(0.1, b_time)
+        b_pace = speed_ms_to_pace_sec(b_v)
+        b_gap_v = sum(pace_to_speed_ms(sg["gap_sec_km"]) * sg["dt_s"] for sg in bin_segs) / max(0.1, b_time)
+        b_gap = speed_ms_to_pace_sec(b_gap_v)
+        b_p = sum(sg["power_w"] * sg["dt_s"] for sg in bin_segs) / max(0.1, b_time)
+        b_grade = sum(sg["grade_pct"] * sg["dt_s"] for sg in bin_segs) / max(0.1, b_time)
+        b_hw = sum(sg["headwind_kmh"] * sg["dt_s"] for sg in bin_segs) / max(0.1, b_time)
+        b_cum_t = bin_segs[-1]["cum_time_s"]
+
+        if b_grade >= 2.5:
+            terr = "⛰️ Subida"
+        elif b_grade <= -2.5:
+            terr = "⬇️ Bajada"
+        elif b_grade >= 0.8:
+            terr = "↗️ Falso llano +"
+        elif b_grade <= -0.8:
+            terr = "↘️ Falso llano -"
+        else:
+            terr = "➡️ Llano"
+
+        if b_hw >= 5.0:
+            v_lbl = f"🔴 Contra ({b_hw:+.0f})"
+        elif b_hw <= -5.0:
+            v_lbl = f"🟢 Favor ({abs(b_hw):.0f})"
+        else:
+            v_lbl = "⚪ Neutro"
+
+        gels_in_bin = [g for g in gel_sched if k0 < g["km"] <= k1 + 0.05]
+        gel_txt = ", ".join(f"⚡ Gel #{g['gel_num']} ({g['cho_g']}g)" for g in gels_in_bin) if gels_in_bin else "💧 Agua"
+
+        splits.append({
+            "Tramo": f"Km {k0:.0f}–{k1:.1f}" if (k1 % 1 > 0.05) else f"Km {k0:.0f}–{k1:.0f}",
+            "Terreno": terr,
+            "Pend. %": round(b_grade, 1),
+            "Ritmo Obj. (/km)": format_pace(b_pace),
+            "GAP (/km)": format_pace(b_gap),
+            "Potencia Stryd (W)": int(round(b_p)),
+            "% rCP": f"{(b_p / safe_rcp) * 100.0:.0f}%",
+            "Tiempo Tramo": format_hms(b_time),
+            "Tiempo Acum.": format_hms(b_cum_t),
+            "Viento": v_lbl,
+            "🥤 Gel / Nutrición": gel_txt,
+            "_pace_sec": round(b_pace, 1),
+            "_gap_sec": round(b_gap, 1),
+            "_speed_kmh": round(b_v * 3.6, 2),
+        })
+    return splits
+
+
 # ═════════════════════════════════════════════════════════════════════
 #  MOTOR PRINCIPAL DE SIMULACIÓN DE RUNNING
 # ═════════════════════════════════════════════════════════════════════
@@ -574,7 +648,7 @@ def simulate_running_strategy(
     strategy: str = "even_effort",    # "even_effort" | "negative_split" | "constant_pace"
     apply_env_derating: bool = True,
     post_bike_fatigue_pct: float = 0.0,
-    split_interval_km: float = 1.0,
+    split_interval_km: float = 5.0,
     hourly_weather: Optional[List[Dict]] = None,
     wind_exposure: float = DEFAULT_WIND_EXPOSURE,
 ) -> Dict:
@@ -763,69 +837,14 @@ def simulate_running_strategy(
         seg_cum_time_sec=cum_time_s_list,
     )
 
-    # Tabla de splits (1 / 2 / 5 km)
-    step_km = max(0.5, float(split_interval_km))
-    n_bins = max(1, int(math.ceil(total_dist_km / step_km)))
-    splits: List[Dict] = []
-    gel_sched = nutrition.get("gel_schedule", [])
-
-    for b in range(n_bins):
-        k0 = b * step_km
-        k1 = min(total_dist_km, (b + 1) * step_km)
-        if k1 - k0 < 0.08:
-            continue
-        bin_segs = [sg for sg in seg_results if k0 <= sg["dist_km"] < k1 or (b == n_bins - 1 and sg["dist_km"] >= k0)]
-        if not bin_segs:
-            continue
-
-        b_time = sum(sg["dt_s"] for sg in bin_segs)
-        b_dist_m = sum(sg["speed_ms"] * sg["dt_s"] for sg in bin_segs)
-        b_v = b_dist_m / max(0.1, b_time)
-        b_pace = speed_ms_to_pace_sec(b_v)
-        b_gap_v = sum(pace_to_speed_ms(sg["gap_sec_km"]) * sg["dt_s"] for sg in bin_segs) / max(0.1, b_time)
-        b_gap = speed_ms_to_pace_sec(b_gap_v)
-        b_p = sum(sg["power_w"] * sg["dt_s"] for sg in bin_segs) / max(0.1, b_time)
-        b_grade = sum(sg["grade_pct"] * sg["dt_s"] for sg in bin_segs) / max(0.1, b_time)
-        b_hw = sum(sg["headwind_kmh"] * sg["dt_s"] for sg in bin_segs) / max(0.1, b_time)
-        b_cum_t = bin_segs[-1]["cum_time_s"]
-
-        if b_grade >= 2.5:
-            terr = "⛰️ Subida"
-        elif b_grade <= -2.5:
-            terr = "⬇️ Bajada"
-        elif b_grade >= 0.8:
-            terr = "↗️ Falso llano +"
-        elif b_grade <= -0.8:
-            terr = "↘️ Falso llano -"
-        else:
-            terr = "➡️ Llano"
-
-        if b_hw >= 5.0:
-            v_lbl = f"🔴 Contra ({b_hw:+.0f})"
-        elif b_hw <= -5.0:
-            v_lbl = f"🟢 Favor ({abs(b_hw):.0f})"
-        else:
-            v_lbl = "⚪ Neutro"
-
-        gels_in_bin = [g for g in gel_sched if k0 < g["km"] <= k1 + 0.05]
-        gel_txt = ", ".join(f"⚡ Gel #{g['gel_num']} ({g['cho_g']}g)" for g in gels_in_bin) if gels_in_bin else "💧 Agua"
-
-        splits.append({
-            "Tramo": f"Km {k0:.0f}–{k1:.1f}" if (k1 % 1 > 0.05) else f"Km {k0:.0f}–{k1:.0f}",
-            "Terreno": terr,
-            "Pend. %": round(b_grade, 1),
-            "Ritmo Obj. (/km)": format_pace(b_pace),
-            "GAP (/km)": format_pace(b_gap),
-            "Potencia Stryd (W)": int(round(b_p)),
-            "% rCP": f"{(b_p / ref_rcp) * 100.0:.0f}%",
-            "Tiempo Tramo": format_hms(b_time),
-            "Tiempo Acum.": format_hms(b_cum_t),
-            "Viento": v_lbl,
-            "🥤 Gel / Nutrición": gel_txt,
-            "_pace_sec": round(b_pace, 1),
-            "_gap_sec": round(b_gap, 1),
-            "_speed_kmh": round(b_v * 3.6, 2),
-        })
+    # Tabla de splits (5 / 10 / 15 / 20 km)
+    splits = build_running_splits_table(
+        seg_results=seg_results,
+        total_dist_km=total_dist_km,
+        split_interval_km=split_interval_km,
+        ref_rcp=ref_rcp,
+        nutrition=nutrition,
+    )
 
     half_km = total_dist_km / 2.0
     t_first_half = next((sg["cum_time_s"] for sg in seg_results if sg["dist_end_km"] >= half_km), cum_time_s / 2.0)

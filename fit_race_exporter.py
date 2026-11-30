@@ -68,7 +68,7 @@ EVENT_TIMER = 0
 EVENT_TYPE_START = 0
 EVENT_TYPE_STOP_ALL = 4
 
-# course_point enum
+# course_point enum (Garmin FIT SDK)
 CP_GENERIC = 0
 CP_SUMMIT = 1
 CP_VALLEY = 2
@@ -76,7 +76,10 @@ CP_WATER = 3
 CP_FOOD = 4
 CP_DANGER = 5
 CP_FOURTH_CAT = 10
+CP_THIRD_CAT = 11
+CP_SECOND_CAT = 12
 CP_FIRST_CAT = 13
+CP_HORS_CAT = 14
 
 # workout_step enums
 WKT_DUR_TIME = 0
@@ -315,13 +318,369 @@ def _terrain_bucket(grade_pct: float, sport: str) -> str:
 def _terrain_short_es(bucket: str) -> Tuple[str, str, int]:
     """Retorna (etiqueta_corta_garmin, etiqueta_ui, course_point_type)."""
     mapping = {
-        "climb_steep": ("SUB+", "⛰️ Subida Fuerte", CP_FIRST_CAT),
-        "climb": ("SUB", "↗️ Subida", CP_SUMMIT),
-        "flat": ("LLANO", "➡️ Llano", CP_GENERIC),
+        "climb_hc": ("HC", "🏔️ Puerto HC", CP_HORS_CAT),
+        "climb_cat1": ("CAT1", "⛰️ Puerto 1ª Cat", CP_FIRST_CAT),
+        "climb_cat2": ("CAT2", "⛰️ Puerto 2ª Cat", CP_SECOND_CAT),
+        "climb_cat3": ("CAT3", "⛰️ Puerto 3ª Cat", CP_THIRD_CAT),
+        "climb_cat4": ("CAT4", "⛰️ Puerto 4ª Cat", CP_FOURTH_CAT),
+        "climb_steep": ("SUB+", "⛰️ Subida Larga", CP_FIRST_CAT),
+        "climb": ("SUB", "↗️ Subida Sostenida", CP_SUMMIT),
+        "flat": ("LLANO", "➡️ Llano / Rodador", CP_GENERIC),
         "descent": ("BAJ", "↘️ Bajada", CP_VALLEY),
-        "descent_steep": ("DESC", "⬇️ Descenso", CP_VALLEY),
+        "descent_steep": ("DESC", "⬇️ Descenso Largo", CP_VALLEY),
     }
-    return mapping.get(bucket, ("TRAMO", "➡️ Llano", CP_GENERIC))
+    return mapping.get(bucket, ("LLANO", "➡️ Llano / Rodador", CP_GENERIC))
+
+
+def _auto_max_power_alerts(total_m: float, sport: str) -> int:
+    """
+    Calcula el tope inteligente de alertas de potencia/ritmo según la distancia:
+      - Ciclismo (~90–115 km): máximo 10 alertas de potencia (escala suave en rutas >115 km).
+      - Running: 5K->2, 10K->3, 21K->5, 42K->10 alertas de ritmo/potencia.
+    Las alertas de nutrición/geles NO se ven afectadas por este límite (se mantienen todas).
+    """
+    total_km = max(1.0, total_m / 1000.0)
+    if sport == "cycling":
+        if total_km <= 115.0:
+            return max(4, min(10, int(math.floor(total_km / 10.0)) + 1))
+        return max(10, min(18, int(round(total_km / 10.0))))
+    return max(2, min(10, int(math.ceil(total_km / 4.5))))
+
+
+def _smooth_grades(norm: List[Dict], window_m: float) -> List[float]:
+    """Calcula la pendiente suavizada en una ventana centrada de `window_m` metros."""
+    n = len(norm)
+    half_w = window_m * 0.5
+    smoothed: List[float] = []
+    left = 0
+    right = 0
+    for i in range(n):
+        mid_m = 0.5 * (norm[i]["dist_start_m"] + norm[i]["dist_end_m"])
+        while left < i and norm[left]["dist_end_m"] < mid_m - half_w:
+            left += 1
+        while right < n and norm[right]["dist_start_m"] <= mid_m + half_w:
+            right += 1
+        span_end = max(left + 1, right)
+        tot_l = sum(norm[k]["length_m"] for k in range(left, span_end))
+        if tot_l > 0.1:
+            g_avg = sum(norm[k]["grade_pct"] * norm[k]["length_m"] for k in range(left, span_end)) / tot_l
+        else:
+            g_avg = norm[i]["grade_pct"]
+        smoothed.append(g_avg)
+    return smoothed
+
+
+def _classify_cycling_climb(length_m: float, net_gain_m: float, avg_grade_pct: float) -> Optional[Tuple[str, int]]:
+    """
+    Clasifica un puerto de ciclismo según criterios estándar (Cat 4, Cat 3, Cat 2, Cat 1, HC).
+    Retorna `(bucket, prioridad)` o `None` si es un repecho corto que debe absorberse en el llano.
+    """
+    if length_m < 1200.0 or net_gain_m < 80.0 or avg_grade_pct < 3.0:
+        return None
+    score = length_m * avg_grade_pct  # equivalente a ~100 * net_gain_m
+    if score >= 80000.0 and avg_grade_pct >= 5.0:
+        return ("climb_hc", 100)
+    if score >= 64000.0 and avg_grade_pct >= 4.0:
+        return ("climb_cat1", 90)
+    if score >= 32000.0 and avg_grade_pct >= 3.5:
+        return ("climb_cat2", 80)
+    if score >= 16000.0 and avg_grade_pct >= 3.0:
+        return ("climb_cat3", 70)
+    if score >= 8000.0 and avg_grade_pct >= 3.0:
+        return ("climb_cat4", 60)
+    return None
+
+
+def _detect_macro_blocks(
+    norm: List[Dict],
+    sport: str,
+    target_metric: str,
+    max_alerts: int,
+) -> List[Tuple[List[Dict], str, int]]:
+    """
+    Segmentación macro minimalista estilo director deportivo:
+      1. Detecta únicamente puertos categorizados (4ª, 3ª, 2ª, 1ª, HC en ciclismo; subidas largas en running)
+         y descensos sostenidos largos.
+      2. Ignora repechos cortos (quedan integrados en el tramo llano/rodador con potencia objetivo estable).
+      3. Divide un tramo llano muy largo SOLO si existe un cambio sostenido real de potencia/viento (>= 6.5% en bici).
+      4. Comprime por prioridad a <= `max_alerts` (ej. <= 10 alertas en ~100 km), protegiendo siempre los puertos grandes.
+    Retorna lista de tuplas `(items, forced_bucket, priority)`.
+    """
+    n = len(norm)
+    if n == 0:
+        return []
+
+    total_m = norm[-1]["dist_end_m"]
+    is_cyc = sport == "cycling"
+    smooth_w = 450.0 if is_cyc else 220.0
+    sm_grade = _smooth_grades(norm, smooth_w)
+
+    # Elevación estimada al inicio de cada segmento
+    def _seg_start_ele(idx: int) -> float:
+        if idx > 0:
+            return norm[idx - 1]["ele_m"]
+        return norm[0]["ele_m"] - (norm[0]["grade_pct"] / 100.0) * norm[0]["length_m"]
+
+    claimed = [False] * n
+    features: List[Tuple[int, int, str, int]] = []  # (start_idx, end_idx_inclusive, bucket, priority)
+
+    # ── PASO 1: Detectar puertos sostenidos (Cat 4 / 3 / 2 / 1 / HC en bici; subidas largas en running) ──
+    c_start_grade = 2.4 if is_cyc else 2.8
+    c_min_len = 1200.0 if is_cyc else 500.0
+    c_min_gain = 80.0 if is_cyc else (35.0 if total_m >= 30000.0 else 25.0)
+    c_min_avg_g = 3.0
+    c_max_gap_m = 650.0 if is_cyc else 250.0
+    c_max_drop_m = 18.0 if is_cyc else 8.0
+
+    i = 0
+    while i < n:
+        if sm_grade[i] < c_start_grade:
+            i += 1
+            continue
+
+        # Extender la subida tolerando pequeños descansos internos
+        j = i
+        foot_ele = _seg_start_ele(i)
+        peak_ele = norm[i]["ele_m"]
+        peak_j = i
+        gap_m = 0.0
+
+        while j < n:
+            e_cur = norm[j]["ele_m"]
+            if e_cur > peak_ele:
+                peak_ele = e_cur
+                peak_j = j
+                gap_m = 0.0
+            elif sm_grade[j] >= 1.5:
+                gap_m = 0.0
+            else:
+                gap_m += norm[j]["length_m"]
+                if gap_m > c_max_gap_m or (peak_ele - e_cur) > c_max_drop_m:
+                    break
+            j += 1
+
+        # Recortar inicio hacia el pie real del puerto (punto más bajo antes de empezar a subir)
+        start_i = i
+        min_e = _seg_start_ele(i)
+        for k in range(i, peak_j + 1):
+            ek = _seg_start_ele(k)
+            if ek < min_e:
+                min_e = ek
+                start_i = k
+            elif norm[k]["ele_m"] > min_e + 12.0:
+                break
+
+        end_j = peak_j
+        foot_ele = _seg_start_ele(start_i)
+        climb_len = norm[end_j]["dist_end_m"] - norm[start_i]["dist_start_m"]
+        net_gain = max(0.0, norm[end_j]["ele_m"] - foot_ele)
+        avg_g = (net_gain / max(1.0, climb_len)) * 100.0
+
+        classified = None
+        if is_cyc:
+            classified = _classify_cycling_climb(climb_len, net_gain, avg_g)
+        else:
+            if climb_len >= c_min_len and net_gain >= c_min_gain and avg_g >= c_min_avg_g:
+                if net_gain >= 60.0 and avg_g >= 4.0:
+                    classified = ("climb_steep", 85)
+                else:
+                    classified = ("climb", 70)
+
+        if classified is not None:
+            bkt, prio = classified
+            features.append((start_i, end_j, bkt, prio))
+            for k in range(start_i, end_j + 1):
+                claimed[k] = True
+            i = end_j + 1
+        else:
+            # Repecho corto: ignorar para que se absorba en el tramo llano/rodador
+            i = max(i + 1, end_j + 1)
+
+    # ── PASO 2: Detectar descensos sostenidos largos (fuera de los puertos) ──
+    d_start_grade = -2.8
+    d_min_len = 2500.0 if is_cyc else 800.0
+    d_min_drop = 100.0 if is_cyc else 35.0
+    d_max_avg_g = -3.5
+    d_max_gap_m = 600.0 if is_cyc else 250.0
+    d_max_rise_m = 18.0 if is_cyc else 8.0
+
+    i = 0
+    while i < n:
+        if claimed[i] or sm_grade[i] > d_start_grade:
+            i += 1
+            continue
+
+        j = i
+        valley_ele = norm[i]["ele_m"]
+        valley_j = i
+        gap_m = 0.0
+
+        while j < n and not claimed[j]:
+            e_cur = norm[j]["ele_m"]
+            if e_cur < valley_ele:
+                valley_ele = e_cur
+                valley_j = j
+                gap_m = 0.0
+            elif sm_grade[j] <= -1.5:
+                gap_m = 0.0
+            else:
+                gap_m += norm[j]["length_m"]
+                if gap_m > d_max_gap_m or (e_cur - valley_ele) > d_max_rise_m:
+                    break
+            j += 1
+
+        start_i = i
+        top_ele = _seg_start_ele(start_i)
+        end_j = valley_j
+        desc_len = norm[end_j]["dist_end_m"] - norm[start_i]["dist_start_m"]
+        net_drop = max(0.0, top_ele - norm[end_j]["ele_m"])
+        avg_g = -(net_drop / max(1.0, desc_len)) * 100.0
+
+        if desc_len >= d_min_len and net_drop >= d_min_drop and avg_g <= d_max_avg_g:
+            features.append((start_i, end_j, "descent_steep", 40))
+            for k in range(start_i, end_j + 1):
+                claimed[k] = True
+            i = end_j + 1
+        else:
+            i = max(i + 1, end_j + 1)
+
+    features.sort(key=lambda x: x[0])
+
+    # ── PASO 3: Rellenar los tramos restantes como macro-bloques LLANO / RODADOR ──
+    raw_blocks: List[Tuple[List[Dict], str, int]] = []
+    cursor = 0
+    for s_idx, e_idx, bkt, prio in features:
+        if s_idx > cursor:
+            raw_blocks.append((norm[cursor:s_idx], "flat", 10))
+        raw_blocks.append((norm[s_idx : e_idx + 1], bkt, prio))
+        cursor = e_idx + 1
+    if cursor < n:
+        raw_blocks.append((norm[cursor:n], "flat", 10))
+
+    # Absorber micro-brechas llanas demasiado cortas entre dos eventos grandes (ej. <1.5 km en bici)
+    min_flat_gap_m = 1500.0 if is_cyc else 400.0
+    i = 0
+    while i < len(raw_blocks) and len(raw_blocks) > 1:
+        items_i, bkt_i, prio_i = raw_blocks[i]
+        len_i = items_i[-1]["dist_end_m"] - items_i[0]["dist_start_m"]
+        if bkt_i == "flat" and len_i < min_flat_gap_m:
+            if i == 0:
+                nxt_it, nxt_b, nxt_p = raw_blocks[1]
+                raw_blocks[1] = (items_i + nxt_it, nxt_b, nxt_p)
+                raw_blocks.pop(0)
+                continue
+            elif i == len(raw_blocks) - 1:
+                prv_it, prv_b, prv_p = raw_blocks[-2]
+                raw_blocks[-2] = (prv_it + items_i, prv_b, prv_p)
+                raw_blocks.pop()
+                continue
+            else:
+                # Absorber en el vecino de menor prioridad (ej. descenso antes que puerto Cat 1)
+                _, lb, lp = raw_blocks[i - 1]
+                _, rb, rp = raw_blocks[i + 1]
+                if lp <= rp:
+                    raw_blocks[i - 1] = (raw_blocks[i - 1][0] + items_i, lb, lp)
+                else:
+                    raw_blocks[i + 1] = (items_i + raw_blocks[i + 1][0], rb, rp)
+                raw_blocks.pop(i)
+                continue
+        i += 1
+
+    # ── PASO 4: Dividir un tramo LLANO muy largo SOLO si hay un cambio sostenido real de intensidad/viento ──
+    def _metric_val(g: List[Dict]) -> float:
+        t_s = max(0.1, sum(x["dt_s"] for x in g))
+        if target_metric == "power":
+            return sum(x["power_w"] * x["dt_s"] for x in g) / t_s
+        return (g[-1]["dist_end_m"] - g[0]["dist_start_m"]) / t_s
+
+    min_subflat_m = 12000.0 if is_cyc else 4000.0
+    min_split_flat_m = min_subflat_m * 2.0
+    rel_shift_thr = 0.065 if target_metric == "power" else 0.045
+
+    def _maybe_split_flat(items: List[Dict], depth: int = 0) -> List[List[Dict]]:
+        span_m = items[-1]["dist_end_m"] - items[0]["dist_start_m"]
+        if depth >= 2 or span_m < min_split_flat_m or len(items) < 6:
+            return [items]
+
+        # Precomputar sumas acumuladas ponderadas por tiempo para evaluar cada posible punto de corte
+        m = len(items)
+        cum_t = [0.0] * (m + 1)
+        cum_v = [0.0] * (m + 1)
+        for k, sg in enumerate(items):
+            dt = sg["dt_s"]
+            cum_t[k + 1] = cum_t[k] + dt
+            val_k = sg["power_w"] * dt if target_metric == "power" else sg["length_m"]
+            cum_v[k + 1] = cum_v[k] + val_k
+
+        d0 = items[0]["dist_start_m"]
+        d_end = items[-1]["dist_end_m"]
+        best_k = -1
+        best_rel = 0.0
+
+        for k in range(2, m - 2):
+            cut_m = items[k - 1]["dist_end_m"]
+            if (cut_m - d0) < min_subflat_m or (d_end - cut_m) < min_subflat_m:
+                continue
+            m_left = cum_v[k] / max(0.1, cum_t[k])
+            m_right = (cum_v[m] - cum_v[k]) / max(0.1, cum_t[m] - cum_t[k])
+            rel = abs(m_left - m_right) / max(1.0 if target_metric == "power" else 0.5, 0.5 * (m_left + m_right))
+            if rel > best_rel:
+                best_rel = rel
+                best_k = k
+
+        if best_k > 0 and best_rel >= rel_shift_thr:
+            left_parts = _maybe_split_flat(items[:best_k], depth + 1)
+            right_parts = _maybe_split_flat(items[best_k:], depth + 1)
+            return left_parts + right_parts
+        return [items]
+
+    macro_blocks: List[Tuple[List[Dict], str, int]] = []
+    for items_b, bkt_b, prio_b in raw_blocks:
+        if bkt_b == "flat":
+            for sub_it in _maybe_split_flat(items_b, 0):
+                macro_blocks.append((sub_it, "flat", 10))
+        else:
+            macro_blocks.append((items_b, bkt_b, prio_b))
+
+    # ── PASO 5: Garantizar tope de alertas (<= max_alerts) priorizando puertos categorizados ──
+    while len(macro_blocks) > max_alerts:
+        best_i = 0
+        best_cost = float("inf")
+        metrics = [_metric_val(b[0]) for b in macro_blocks]
+        for k in range(len(macro_blocks) - 1):
+            it1, b1, p1 = macro_blocks[k]
+            it2, b2, p2 = macro_blocks[k + 1]
+            rel_diff = abs(metrics[k] - metrics[k + 1]) / max(1.0 if target_metric == "power" else 0.5, 0.5 * (metrics[k] + metrics[k + 1]))
+            # Proteger fuertemente los puertos categorizados (Cat 4..HC) frente a tramos llanos
+            if b1 == "flat" and b2 == "flat":
+                prio_pen = 0.5
+            else:
+                prio_pen = 1.0 + (min(p1, p2) / 20.0) + (max(p1, p2) / 80.0)
+            len_pen = 1.0 + ((it1[-1]["dist_end_m"] - it1[0]["dist_start_m"] + it2[-1]["dist_end_m"] - it2[0]["dist_start_m"]) / max(1000.0, total_m)) * 0.25
+            cost = (rel_diff + 0.03) * prio_pen * len_pen
+            if cost < best_cost:
+                best_cost = cost
+                best_i = k
+
+        it1, b1, p1 = macro_blocks[best_i]
+        it2, b2, p2 = macro_blocks[best_i + 1]
+        merged_items = it1 + it2
+        # Conservar la etiqueta del bloque dominante (si uno es puerto grande, o flat si ambos son flat)
+        if p1 >= p2:
+            dom_b, dom_p = b1, p1
+        else:
+            dom_b, dom_p = b2, p2
+        # Si se absorbió un bloque pequeño de baja categoría dentro de un llano mucho más largo, dejar como LLANO
+        len1 = it1[-1]["dist_end_m"] - it1[0]["dist_start_m"]
+        len2 = it2[-1]["dist_end_m"] - it2[0]["dist_start_m"]
+        if b1 == "flat" and p2 <= 60 and len1 > len2 * 2.2:
+            dom_b, dom_p = "flat", 10
+        elif b2 == "flat" and p1 <= 60 and len2 > len1 * 2.2:
+            dom_b, dom_p = "flat", 10
+        macro_blocks[best_i] = (merged_items, dom_b, dom_p)
+        macro_blocks.pop(best_i + 1)
+
+    return macro_blocks
 
 
 def _summarize_block(
@@ -332,6 +691,7 @@ def _summarize_block(
     tolerance_pct: float,
     pace_tol_sec: float,
     idx: int,
+    forced_bucket: Optional[str] = None,
 ) -> Dict:
     """Agrega una lista de micro-segmentos en un bloque táctico completo para el dispositivo."""
     d_start_m = items[0]["dist_start_m"]
@@ -347,13 +707,13 @@ def _summarize_block(
     avg_hw_kmh = sum(x["headwind_kmh"] * x["length_m"] for x in items) / length_m
     pace_sec_km = 1000.0 / max(0.5, avg_speed_ms)
 
-    bucket = _terrain_bucket(avg_grade_pct, sport)
+    bucket = forced_bucket if forced_bucket else _terrain_bucket(avg_grade_pct, sport)
     short_tag, ui_terrain, cp_type = _terrain_short_es(bucket)
 
     # Detectar si es bajada muy pronunciada de ahorro energético en ciclismo
     is_coast_descent = (
         sport == "cycling"
-        and avg_grade_pct <= -3.8
+        and avg_grade_pct <= -3.5
         and ref_threshold_w > 0
         and avg_power_w < ref_threshold_w * 0.55
     )
@@ -448,30 +808,33 @@ def build_device_segments(
     target_metric: str = "power",
     ref_threshold_w: float = 250.0,
     mode: str = "terrain",
-    fixed_split_km: float = 5.0,
-    max_steps: int = 45,
+    fixed_split_km: float = 10.0,
+    max_steps: Optional[int] = None,
     tolerance_pct: float = 5.0,
     pace_tol_sec: float = 5.0,
 ) -> List[Dict]:
     """
-    Construye bloques tácticos de carrera optimizados para relojes y ciclocomputadores Garmin (<= 50 pasos):
-      - `mode="terrain"`: Agrupa por cambios reales de terreno (subidas, llanos, bajadas) e intensidad objetivo
-        (estilo Best Bike Split), evitando ruido y dividiendo tramos demasiado largos.
+    Construye bloques tácticos de carrera optimizados para relojes y ciclocomputadores Garmin:
+      - `mode="terrain"`: Mínimas alertas inteligentes — segmenta únicamente puertos categorizados
+        (4ª, 3ª, 2ª, 1ª, HC en ciclismo; subidas largas en running), descensos largos y grandes tramos
+        llanos/rodadores, absorbiendo repechos cortos (<= 10 alertas de potencia en ~100 km).
       - `mode="splits"`: Agrupa por distancia fija (`fixed_split_km`), ajustando el paso si supera `max_steps`.
     """
     norm = _normalize_sim_segments(sim_segments)
     if not norm:
         return []
 
-    max_steps = max(2, min(64, int(max_steps)))
     total_m = norm[-1]["dist_end_m"]
-
-    groups: List[List[Dict]] = []
+    if max_steps is None:
+        eff_max = _auto_max_power_alerts(total_m, sport) if mode == "terrain" else 45
+    else:
+        eff_max = max(2, min(64, int(max_steps)))
 
     if mode == "splits":
-        step_m = max(250.0, float(fixed_split_km) * 1000.0)
-        if total_m / step_m > max_steps:
-            step_m = math.ceil((total_m / max_steps) / 100.0) * 100.0
+        groups: List[List[Dict]] = []
+        step_m = max(500.0, float(fixed_split_km) * 1000.0)
+        if total_m / step_m > eff_max:
+            step_m = math.ceil((total_m / eff_max) / 100.0) * 100.0
         cur: List[Dict] = []
         next_mark = step_m
         for sg in norm:
@@ -485,110 +848,27 @@ def build_device_segments(
                 groups[-1].extend(cur)
             else:
                 groups.append(cur)
-    else:
-        # Modo Inteligente por Terreno e Intensidad (estilo Best Bike Split)
-        max_block_m = (10000.0 if total_m >= 60000.0 else 5000.0) if sport == "cycling" else (5000.0 if total_m >= 25000.0 else 3000.0)
-        min_block_m = (800.0 if total_m >= 40000.0 else 450.0) if sport == "cycling" else (400.0 if total_m >= 15000.0 else 250.0)
-        intensity_diff_thr = 0.065 if target_metric == "power" else 0.045
 
-        cur = [norm[0]]
-        cur_bucket = _terrain_bucket(norm[0]["grade_pct"], sport)
-        cur_val_sum = (norm[0]["power_w"] if target_metric == "power" else norm[0]["speed_ms"]) * norm[0]["dt_s"]
-        cur_t_sum = norm[0]["dt_s"]
-
-        for sg in norm[1:]:
-            b = _terrain_bucket(sg["grade_pct"], sport)
-            sg_val = sg["power_w"] if target_metric == "power" else sg["speed_ms"]
-            cur_mean = cur_val_sum / max(0.1, cur_t_sum)
-            rel_diff = abs(sg_val - cur_mean) / max(1.0 if target_metric == "power" else 0.5, cur_mean)
-            cur_len = cur[-1]["dist_end_m"] - cur[0]["dist_start_m"]
-
-            should_split = (
-                cur_len >= max_block_m
-                or (cur_len >= min_block_m and (b != cur_bucket or rel_diff > intensity_diff_thr))
+        return [
+            _summarize_block(
+                items=grp,
+                sport=sport,
+                target_metric=target_metric,
+                ref_threshold_w=ref_threshold_w,
+                tolerance_pct=tolerance_pct,
+                pace_tol_sec=pace_tol_sec,
+                idx=i + 1,
             )
-            if should_split:
-                groups.append(cur)
-                cur = [sg]
-                cur_bucket = b
-                cur_val_sum = sg_val * sg["dt_s"]
-                cur_t_sum = sg["dt_s"]
-            else:
-                cur.append(sg)
-                cur_val_sum += sg_val * sg["dt_s"]
-                cur_t_sum += sg["dt_s"]
-        if cur:
-            groups.append(cur)
+            for i, grp in enumerate(groups)
+        ]
 
-        # Paso 2: Absorber micro-bloques residuales demasiado cortos en su vecino más afín
-        def _grp_metric(g: List[Dict]) -> float:
-            t_s = max(0.1, sum(x["dt_s"] for x in g))
-            if target_metric == "power":
-                return sum(x["power_w"] * x["dt_s"] for x in g) / t_s
-            return (g[-1]["dist_end_m"] - g[0]["dist_start_m"]) / t_s
-
-        changed = True
-        while changed and len(groups) > 1:
-            changed = False
-            for i in range(len(groups)):
-                g_len = groups[i][-1]["dist_end_m"] - groups[i][0]["dist_start_m"]
-                if g_len < min_block_m * 0.75:
-                    m_i = _grp_metric(groups[i])
-                    if i == 0:
-                        groups[1] = groups[0] + groups[1]
-                        groups.pop(0)
-                    elif i == len(groups) - 1:
-                        groups[-2] = groups[-2] + groups[-1]
-                        groups.pop()
-                    else:
-                        d_left = abs(m_i - _grp_metric(groups[i - 1]))
-                        d_right = abs(m_i - _grp_metric(groups[i + 1]))
-                        if d_left <= d_right:
-                            groups[i - 1] = groups[i - 1] + groups[i]
-                            groups.pop(i)
-                        else:
-                            groups[i + 1] = groups[i] + groups[i + 1]
-                            groups.pop(i)
-                    changed = True
-                    break
-
-        # Paso 2b: Fusionar bloques adyacentes con mismo terreno e intensidad prácticamente idéntica
-        # (evita alertas consecutivas repetidas en pantalla como "5:07 SUB" seguido de "5:07 SUB")
-        merged = True
-        while merged and len(groups) > 1:
-            merged = False
-            for i in range(len(groups) - 1):
-                g1, g2 = groups[i], groups[i + 1]
-                comb_len = g2[-1]["dist_end_m"] - g1[0]["dist_start_m"]
-                if comb_len > max_block_m:
-                    continue
-                g1_grade = sum(x["grade_pct"] * x["length_m"] for x in g1) / max(1.0, g1[-1]["dist_end_m"] - g1[0]["dist_start_m"])
-                g2_grade = sum(x["grade_pct"] * x["length_m"] for x in g2) / max(1.0, g2[-1]["dist_end_m"] - g2[0]["dist_start_m"])
-                if _terrain_bucket(g1_grade, sport) == _terrain_bucket(g2_grade, sport):
-                    m1, m2 = _grp_metric(g1), _grp_metric(g2)
-                    if abs(m1 - m2) / max(1.0 if target_metric == "power" else 0.5, 0.5 * (m1 + m2)) < 0.028:
-                        groups[i] = g1 + g2
-                        groups.pop(i + 1)
-                        merged = True
-                        break
-
-        # Paso 3: Si todavía supera `max_steps` (límite Garmin <= 50), fusionar el par adyacente más parecido
-        while len(groups) > max_steps:
-            best_i = 0
-            best_cost = float("inf")
-            metrics = [_grp_metric(g) for g in groups]
-            lengths = [g[-1]["dist_end_m"] - g[0]["dist_start_m"] for g in groups]
-            for i in range(len(groups) - 1):
-                diff = abs(metrics[i] - metrics[i + 1]) / max(1.0, 0.5 * (metrics[i] + metrics[i + 1]))
-                # Penalizar ligeramente fusionar dos bloques ya muy largos
-                len_factor = 1.0 + ((lengths[i] + lengths[i + 1]) / max(1000.0, total_m)) * 0.4
-                cost = diff * len_factor
-                if cost < best_cost:
-                    best_cost = cost
-                    best_i = i
-            groups[best_i] = groups[best_i] + groups[best_i + 1]
-            groups.pop(best_i + 1)
-
+    # Modo Inteligente Minimalista: Solo puertos categorizados + descensos sostenidos + macro llanos
+    macro_blocks = _detect_macro_blocks(
+        norm=norm,
+        sport=sport,
+        target_metric=target_metric,
+        max_alerts=eff_max,
+    )
     return [
         _summarize_block(
             items=grp,
@@ -598,8 +878,9 @@ def build_device_segments(
             tolerance_pct=tolerance_pct,
             pace_tol_sec=pace_tol_sec,
             idx=i + 1,
+            forced_bucket=forced_bkt,
         )
-        for i, grp in enumerate(groups)
+        for i, (grp, forced_bkt, _prio) in enumerate(macro_blocks)
     ]
 
 
@@ -632,7 +913,8 @@ def _build_nutrition_course_points(
         return None
 
     if sport == "running" and nutrition.get("gel_schedule"):
-        for g in nutrition["gel_schedule"][:12]:
+        # Mantener TODAS las alertas de geles/nutrición del plan (sin recorte)
+        for g in nutrition["gel_schedule"]:
             km = float(g.get("km", 0.0))
             sg = _find_seg_at_km(km)
             if not sg:
@@ -649,12 +931,13 @@ def _build_nutrition_course_points(
     elif sport == "cycling":
         total_s = norm_segs[-1]["cum_time_s"]
         cho_h = int(round(float(nutrition.get("cho_g_per_h", 70))))
-        if total_s >= 3000.0:  # >= 50 min
-            interval_s = 1800.0 if total_s <= 14400.0 else 2400.0  # cada 30 min (o 40 min en IM Full)
+        if total_s >= 2700.0:  # >= 45 min
+            interval_s = 1800.0 if total_s <= 18000.0 else 2400.0  # cada 30 min (o 40 min en >5h)
             cho_dose = int(round(cho_h * (interval_s / 3600.0)))
             t_mark = interval_s
             n_idx = 1
-            while t_mark <= total_s - 600.0 and n_idx <= 12:
+            # Mantener TODAS las alertas de alimentación de la ruta (hasta 30 tomas en ultra distancia)
+            while t_mark <= total_s - 600.0 and n_idx <= 30:
                 sg = _find_seg_at_time(t_mark)
                 if sg:
                     pts.append({
@@ -857,8 +1140,8 @@ def generate_fit_course_bytes(
 
     # Ordenar course_points por distancia ascendente (requisito estricto de Garmin Edge/Forerunner)
     cp_list.sort(key=lambda c: (c["distance_m"], c["timestamp"]))
-    # Tope de seguridad (Garmin tolera muy bien hasta ~100-200 course points; limitamos a 80 para claridad)
-    cp_list = cp_list[:80]
+    # Garmin tolera hasta ~200 course points; con <=10-18 alertas de potencia + todas las de nutrición nunca se recorta nutrición
+    cp_list = cp_list[:150]
 
     if cp_list:
         w.define(5, MESG_COURSE_POINT, [
@@ -995,8 +1278,8 @@ def build_fit_export_bundle(
     ref_threshold_w: float = 250.0,
     nutrition: Optional[Dict] = None,
     segmentation_mode: str = "terrain",
-    fixed_split_km: float = 5.0,
-    max_steps: int = 55,
+    fixed_split_km: float = 10.0,
+    max_steps: Optional[int] = None,
     tolerance_pct: float = 5.0,
     pace_tol_sec: float = 5.0,
     include_nutrition_alerts: bool = True,
@@ -1074,7 +1357,7 @@ def build_fit_export_bundle(
 
     combined_events.sort(key=lambda item: item[0])
     preview_rows = []
-    for idx_ev, (_, row) in enumerate(combined_events[:80], start=1):
+    for idx_ev, (_, row) in enumerate(combined_events[:150], start=1):
         preview_rows.append({"#": idx_ev, **row})
 
     return {

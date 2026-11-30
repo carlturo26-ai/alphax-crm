@@ -29,7 +29,7 @@ def render_garmin_fit_export_panel(
     default_target_metric: str = "power",
     ref_threshold_w: float = 250.0,
     nutrition: Optional[Dict] = None,
-    default_split_km: float = 5.0,
+    default_split_km: float = 10.0,
     key_prefix: str = "fit_exp",
     start_dt: Optional[datetime] = None,
     compact: bool = False,
@@ -78,10 +78,15 @@ def render_garmin_fit_export_panel(
         c4 = None
 
     with c1:
+        _smart_lbl = (
+            "🧠 Mínimas Alertas (Puertos Cat 4–HC + Llanos · máx. 10/100km)"
+            if sport == "cycling"
+            else "🧠 Mínimas Alertas (Subidas Largas + Tramos Clave)"
+        )
         seg_choice = st.selectbox(
             "🧠 Alertas de segmento en el mapa:",
             [
-                "🧠 Inteligente por Terreno (Subidas / Llanos / Bajadas)",
+                _smart_lbl,
                 f"📏 Splits Fijos (cada {default_split_km:g} km)",
             ],
             key=f"{key_prefix}_seg_mode",
@@ -150,8 +155,8 @@ def render_garmin_fit_export_panel(
             ref_threshold_w=float(ref_threshold_w or 250.0),
             nutrition=nutrition,
             segmentation_mode=seg_mode,
-            fixed_split_km=float(default_split_km or 5.0),
-            max_steps=55,
+            fixed_split_km=float(default_split_km or (10.0 if sport == "cycling" else 5.0)),
+            max_steps=None,
             tolerance_pct=tol_pct,
             pace_tol_sec=pace_tol_s,
             include_nutrition_alerts=include_nut,
@@ -162,7 +167,7 @@ def render_garmin_fit_export_panel(
         return
 
     # Botón principal de descarga (.FIT Course)
-    nut_txt = f" + **{bundle['num_nutrition_points']} alertas de nutrición/geles**" if (include_nut and bundle["num_nutrition_points"] > 0) else ""
+    nut_txt = f" + **{bundle['num_nutrition_points']} alertas de nutrición/geles** (todas activas)" if (include_nut and bundle["num_nutrition_points"] > 0) else ""
     st.download_button(
         f"🗺️ Descargar Trayecto + Virtual Partner (.FIT Course · {bundle['course_size_kb']} KB)",
         data=bundle["course_fit_bytes"],
@@ -172,8 +177,9 @@ def render_garmin_fit_export_panel(
         use_container_width=True,
         key=f"{key_prefix}_dl_course_fit",
     )
+    _seg_note = " (repechos cortos integrados en el llano)" if seg_mode == "terrain" else ""
     st.caption(
-        f"Incluye ruta GPS suavizada + Virtual Partner + **{bundle['num_steps']} alertas GPS de intensidad por segmento**{nut_txt}."
+        f"Incluye ruta GPS suavizada + Virtual Partner + **{bundle['num_steps']} alertas GPS de potencia/terreno**{_seg_note}{nut_txt}."
     )
 
     # Previsualización de alertas GPS + guía (evitar st.expander anidado cuando compact=True)

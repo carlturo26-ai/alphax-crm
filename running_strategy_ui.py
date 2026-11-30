@@ -562,7 +562,7 @@ def _build_run_ctx_from_saved(sc, ath_defaults: dict) -> tuple:
     strategy_code = str(cfg.get("strategy_code") or "even_effort")
     apply_env = bool(cfg.get("apply_env_derating", True))
     fatigue_pct = float(cfg.get("post_bike_fatigue_pct") or 0.0)
-    split_km = float(cfg.get("split_interval_km") or 2.0)
+    split_km = float(cfg.get("split_interval_km") or 5.0)
 
     sim = _sim_run_fast(
         route_sig=route_sig,
@@ -1674,7 +1674,7 @@ def render_running_strategy_section(
             key=f"run_strat_{member_id}",
         )
         strategy_code = RUNNING_STRATEGIES[strat_label]
-        split_opts = [1.0, 2.0, 5.0]
+        split_opts = [5.0, 10.0, 15.0, 20.0]
         def_sp = preset_meta["split_km"]
         split_interval_km = st.selectbox(
             "📏 Intervalo de Splits (tabla):",

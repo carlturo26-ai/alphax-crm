@@ -884,7 +884,7 @@ def simulate_race_strategy(
     strategy: str = "optimal",
     max_climb_pct_ftp: float = 1.08,
     max_descent_kmh: float = 68.0,
-    split_interval_km: float = 5.0,
+    split_interval_km: float = 10.0,
     hourly_weather: list = None,
     wind_exposure: float = DEFAULT_WIND_EXPOSURE,
 ) -> dict:
@@ -1130,7 +1130,7 @@ def simulate_race_strategy(
     }
 
 
-def _build_splits_table(seg_results: list, split_interval_km: float = 5.0, ftp_w: float = 250.0) -> list:
+def _build_splits_table(seg_results: list, split_interval_km: float = 10.0, ftp_w: float = 250.0) -> list:
     """Agrupa los segmentos detallados en una tabla de splits clara para la carrera."""
     if not seg_results:
         return []

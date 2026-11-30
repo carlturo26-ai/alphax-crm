@@ -303,7 +303,7 @@ def _build_ctx_from_saved_scenario(sc, ath_defaults: dict) -> tuple:
         ftp_w=ftp_w, target_if=saved_if, equipment=equipment,
         temp_c=temp_c, humidity_pct=humidity_pct, wind_kmh=wind_kmh, wind_deg=wind_deg,
         strategy=strategy_code, max_climb_pct=max_climb_pct, max_desc_kmh=68.0,
-        split_step_km=5.0, hourly_weather=None, wind_exposure=wind_exposure,
+        split_step_km=10.0, hourly_weather=None, wind_exposure=wind_exposure,
     )
     ctx = {
         "sim": sim,
@@ -323,7 +323,7 @@ def _build_ctx_from_saved_scenario(sc, ath_defaults: dict) -> tuple:
         "strat_label": strat_label,
         "max_climb_pct": max_climb_pct,
         "max_desc_kmh": 68.0,
-        "split_step_km": 5.0,
+        "split_step_km": 10.0,
         "active_hourly_weather": None,
         "bike_type": bike_type,
         "wheels": wheels,
@@ -474,7 +474,7 @@ def _sim_fast(
     strategy: str,
     max_climb_pct: float,
     max_desc_kmh: float,
-    split_step_km: float = 5.0,
+    split_step_km: float = 10.0,
     hourly_weather=None,
     wind_exposure: float = DEFAULT_WIND_EXPOSURE,
 ) -> dict:
@@ -1932,7 +1932,7 @@ def render_saved_scenarios_library(
     _ctx_sav = None
     _sav_sport = "running" if is_run_sel else "cycling"
     _sav_thr = 285.0 if is_run_sel else 250.0
-    _sav_split_km = 2.0 if is_run_sel else 5.0
+    _sav_split_km = 5.0 if is_run_sel else 10.0
     _sav_fit_metric = "pace" if is_run_sel else "power"
     try:
         if is_run_sel:
@@ -1941,13 +1941,13 @@ def render_saved_scenarios_library(
             _, _rd_sav, _ctx_sav = _build_run_ctx_from_saved(sel_sc, _run_ath_def)
             _sav_fit_metric = "power" if _ctx_sav.get("mode") == "stryd" else "pace"
             _sav_thr = float(_ctx_sav.get("run_cp_w") or 285.0)
-            _sav_split_km = float(_ctx_sav.get("split_interval_km") or 2.0)
+            _sav_split_km = float(_ctx_sav.get("split_interval_km") or 5.0)
         else:
             _cyc_ath_def = _load_athlete_defaults(member_id)
             _, _rd_sav, _ctx_sav = _build_ctx_from_saved_scenario(sel_sc, _cyc_ath_def)
             _sav_fit_metric = "power"
             _sav_thr = float(_ctx_sav.get("ftp_w") or 250.0)
-            _sav_split_km = float(_ctx_sav.get("split_step_km") or 5.0)
+            _sav_split_km = float(_ctx_sav.get("split_step_km") or 10.0)
     except Exception:
         _rd_sav = None
         _ctx_sav = None
@@ -2034,19 +2034,61 @@ def render_saved_scenarios_library(
     )
 
     # ── PLAN DE PACING TRAMO A TRAMO (GRÁFICA + TABLA + TÁCTICA) ─────
-    if sel_splits:
+    _sav_display_splits = sel_splits
+    if _rd_sav and _ctx_sav and _ctx_sav.get("sim") and _ctx_sav["sim"].get("segments"):
+        _sp_scale = [5.0, 10.0, 15.0, 20.0] if is_run_sel else [10.0, 20.0, 30.0, 45.0]
+        _cur_def_sp = _sav_split_km if _sav_split_km in _sp_scale else _sp_scale[0]
+        _c_sp_hdr, _c_sp_sel = st.columns([2.4, 1.0])
+        with _c_sp_hdr:
+            st.markdown(
+                "#### 📋 Plan de Pacing Running Completo (Hoja de Ruta de Ritmo, Stryd y Geles)"
+                if is_run_sel
+                else "#### 📋 Plan de Pacing Completo (Hoja de Ruta de Potencia)"
+            )
+        with _c_sp_sel:
+            _sav_split_km = float(
+                st.selectbox(
+                    "📏 Intervalo de Splits:",
+                    _sp_scale,
+                    index=_sp_scale.index(_cur_def_sp),
+                    format_func=lambda x: f"Cada {int(x)} km",
+                    key=f"sav_split_scale_{key_prefix}_{sel_sc.id}",
+                )
+            )
+        try:
+            if is_run_sel:
+                from running_strategy_engine import build_running_splits_table as _recalc_run_splits
+                _rebuilt_sp = _recalc_run_splits(
+                    seg_results=_ctx_sav["sim"]["segments"],
+                    total_dist_km=float(_rd_sav.get("total_distance_km") or sel_sc.distance_km or 10.0),
+                    split_interval_km=_sav_split_km,
+                    ref_rcp=float(_ctx_sav.get("run_cp_w") or 285.0),
+                    nutrition=_ctx_sav.get("nut") or sel_nut,
+                )
+                _sav_display_splits = [{k: v for k, v in sp.items() if not str(k).startswith("_")} for sp in _rebuilt_sp]
+            else:
+                from race_strategy_engine import _build_splits_table as _recalc_cyc_splits
+                _sav_display_splits = _recalc_cyc_splits(
+                    seg_results=_ctx_sav["sim"]["segments"],
+                    split_interval_km=_sav_split_km,
+                    ftp_w=float(_ctx_sav.get("ftp_w") or 250.0),
+                )
+        except Exception:
+            _sav_display_splits = sel_splits
+    elif sel_splits:
         st.markdown(
             "#### 📋 Plan de Pacing Running Completo (Hoja de Ruta de Ritmo, Stryd y Geles)"
             if is_run_sel
             else "#### 📋 Plan de Pacing Completo (Hoja de Ruta de Potencia)"
         )
 
+    if _sav_display_splits:
         if not is_run_sel:
-            # Resumen táctico automático según los splits guardados (Ciclismo)
-            climb_w = [float(sp.get("Potencia Obj. (W)", 0)) for sp in sel_splits if "Subida" in str(sp.get("Terreno", "")) or float(sp.get("Pend. %", 0) or 0) >= 2.5]
-            flat_w = [float(sp.get("Potencia Obj. (W)", 0)) for sp in sel_splits if "Llano" in str(sp.get("Terreno", ""))]
-            desc_w = [float(sp.get("Potencia Obj. (W)", 0)) for sp in sel_splits if "Bajada" in str(sp.get("Terreno", "")) or float(sp.get("Pend. %", 0) or 0) <= -2.5]
-            hw_w = [float(sp.get("Potencia Obj. (W)", 0)) for sp in sel_splits if "Contra" in str(sp.get("Viento", ""))]
+            # Resumen táctico automático según los splits (Ciclismo)
+            climb_w = [float(sp.get("Potencia Obj. (W)", 0)) for sp in _sav_display_splits if "Subida" in str(sp.get("Terreno", "")) or float(sp.get("Pend. %", 0) or 0) >= 2.5]
+            flat_w = [float(sp.get("Potencia Obj. (W)", 0)) for sp in _sav_display_splits if "Llano" in str(sp.get("Terreno", ""))]
+            desc_w = [float(sp.get("Potencia Obj. (W)", 0)) for sp in _sav_display_splits if "Bajada" in str(sp.get("Terreno", "")) or float(sp.get("Pend. %", 0) or 0) <= -2.5]
+            hw_w = [float(sp.get("Potencia Obj. (W)", 0)) for sp in _sav_display_splits if "Contra" in str(sp.get("Viento", ""))]
 
             tac_pills = []
             if flat_w:
@@ -2069,8 +2111,8 @@ def render_saved_scenarios_library(
                 )
 
         if not (_rd_sav and _ctx_sav and _ctx_sav.get("sim")):
-            st.plotly_chart(_build_saved_splits_pacing_chart(sel_splits, sel_sc.scenario_name, is_running=is_run_sel), use_container_width=True)
-        df_sp = pd.DataFrame(sel_splits)
+            st.plotly_chart(_build_saved_splits_pacing_chart(_sav_display_splits, sel_sc.scenario_name, is_running=is_run_sel), use_container_width=True)
+        df_sp = pd.DataFrame(_sav_display_splits)
         st.dataframe(df_sp, use_container_width=True, hide_index=True)
     else:
         st.info("Este escenario no tiene tabla de splits guardada.")
@@ -2103,7 +2145,8 @@ def render_saved_scenarios_library(
             )
 
     # ── ACCIONES: DESCARGAS / COMPARTIR (+ ELIMINAR SOLO EN ADMIN) ───
-    txt_card = _build_race_plan_text_card(sel_sc, sel_cfg, sel_nut, sel_splits, athlete_name)
+    _active_splits = _sav_display_splits or sel_splits
+    txt_card = _build_race_plan_text_card(sel_sc, sel_cfg, sel_nut, _active_splits, athlete_name)
     safe_slug = "".join(c if c.isalnum() else "_" for c in str(sel_sc.scenario_name or f"plan_{sel_sc.id}"))[:35]
 
     if is_athlete_portal:
@@ -2123,10 +2166,10 @@ def render_saved_scenarios_library(
             ]
             for g in sel_nut.get("gel_schedule", []):
                 wa_lines.append(f"  ⚡ Gel #{g['gel_num']}: Km {g['km']:.1f} ({g['time_str']}) · {g['cho_g']}g")
-            if sel_splits:
+            if _active_splits:
                 wa_lines.append("")
                 wa_lines.append("📋 *PACING POR TRAMO:*")
-                for sp in sel_splits[:18]:
+                for sp in _active_splits[:18]:
                     wa_lines.append(
                         f"• {sp.get('Tramo', '')}: *{sp.get('Ritmo Obj. (/km)', '')}/km* · {sp.get('Potencia Stryd (W)', 0)}W · Acum {sp.get('Tiempo Acum.', '')}"
                     )
@@ -2143,15 +2186,15 @@ def render_saved_scenarios_library(
                 f"• Líquidos: *{sel_nut.get('fluid_ml_per_h', 0)} mL/h* (Total {sel_nut.get('fluid_total_l', 0)} L · ~{bottles_750} bidones)",
                 f"• Sodio: *{sel_nut.get('sodium_mg_per_h', 0)} mg/h* (Total {sel_nut.get('sodium_total_mg', 0)} mg)",
             ]
-            if sel_splits:
+            if _active_splits:
                 wa_lines.append("")
                 wa_lines.append("📋 *PACING POR TRAMO:*")
-                for sp in sel_splits[:18]:
+                for sp in _active_splits[:18]:
                     wa_lines.append(
                         f"• {sp.get('Tramo', '')}: *{sp.get('Potencia Obj. (W)', 0)}W* ({sp.get('% FTP', '')}) · {sp.get('Vel. Est. (km/h)', 0)} km/h · Acum {sp.get('Tiempo Acum.', '')}"
                     )
-                if len(sel_splits) > 18:
-                    wa_lines.append(f"_(+{len(sel_splits) - 18} tramos más en tu App AlphaX)_")
+                if len(_active_splits) > 18:
+                    wa_lines.append(f"_(+{len(_active_splits) - 18} tramos más en tu App AlphaX)_")
 
         wa_text = "\n".join(wa_lines)[:1800]
         wa_url = f"https://wa.me/?text={urllib.parse.quote(wa_text)}"
@@ -2197,10 +2240,10 @@ def render_saved_scenarios_library(
                     st.session_state["rs_active_section"] = "comp"
                 st.rerun()
         with c_act1:
-            if sel_splits:
+            if _active_splits:
                 st.download_button(
                     "⬇️ Pacing (CSV)",
-                    data=pd.DataFrame(sel_splits).to_csv(index=False).encode("utf-8-sig"),
+                    data=pd.DataFrame(_active_splits).to_csv(index=False).encode("utf-8-sig"),
                     file_name=f"pacing_{safe_slug}.csv",
                     mime="text/csv",
                     use_container_width=True,
@@ -2245,14 +2288,14 @@ def render_saved_scenarios_library(
                         _sav_sport = "running"
                         _sav_fit_metric = "power" if _ctx_sav.get("mode") == "stryd" else "pace"
                         _sav_thr = float(_ctx_sav.get("run_cp_w") or 285.0)
-                        _sav_split_km = float(_ctx_sav.get("split_interval_km") or 2.0)
+                        _sav_split_km = float(_ctx_sav.get("split_interval_km") or 5.0)
                     else:
                         _cyc_ath_def = _load_athlete_defaults(member_id)
                         _, _rd_sav, _ctx_sav = _build_ctx_from_saved_scenario(sel_sc, _cyc_ath_def)
                         _sav_sport = "cycling"
                         _sav_fit_metric = "power"
                         _sav_thr = float(_ctx_sav.get("ftp_w") or 250.0)
-                        _sav_split_km = float(_ctx_sav.get("split_step_km") or 5.0)
+                        _sav_split_km = float(_ctx_sav.get("split_step_km") or 10.0)
 
                 if _rd_sav.get("reconstructed_from_splits"):
                     st.warning(
@@ -3039,7 +3082,13 @@ def render_race_strategy_page():
             with c_cap2:
                 max_desc_kmh = st.slider("Vel. máx bajada (km/h):", 45, 85, 68, 1, key="rs_max_desc")
 
-            split_step_km = st.selectbox("Intervalo de Splits (km):", [2.0, 5.0, 10.0, 15.0], index=1, key="rs_split_km")
+            split_step_km = st.selectbox(
+                "📏 Intervalo de Splits (km):",
+                [10.0, 20.0, 30.0, 45.0],
+                index=0,
+                format_func=lambda x: f"Cada {int(x)} km",
+                key="rs_split_km",
+            )
 
         # Calcular especificaciones físicas del equipo
         equipment = estimate_equipment_specs(
@@ -3771,7 +3820,7 @@ def render_race_strategy_page():
             wind_exposure_ctx = DEFAULT_WIND_EXPOSURE
             strategy_code = "optimal"
             strat_label = "⚡ Óptimo AlphaX (Variable por Pendiente y Viento)"
-            max_climb_pct, max_desc_kmh, split_step_km = 1.05, 68.0, 5.0
+            max_climb_pct, max_desc_kmh, split_step_km = 1.05, 68.0, 10.0
             active_hourly_weather = None
             race_date = colombia_today() + timedelta(days=1)
             race_time_str = "07:00"
