@@ -428,94 +428,94 @@ with st.sidebar:
 
 # --- PAGE: DASHBOARD ---
 if page == "Dashboard":
-    st.header("📊 Resumen del Club (2026)")
-    
-    # Filter by Group
+    from annual_finance_report import (
+        MONTHS_ORDER as _FIN_MONTHS,
+        build_annual_closing_report,
+        build_yearly_comparison,
+        calc_allocated_expense,
+        calc_allocated_income,
+        colombia_now,
+        colombia_today,
+        export_annual_report_excel,
+        get_available_years,
+    )
+
     session = SessionLocal()
+    now_col = colombia_now()
+    today_col = now_col.date()
     groups = ["Todos"] + [r[0] for r in session.query(Member.group).distinct().all() if r[0]]
-    selected_group = st.selectbox("Filtrar por Grupo:", groups)
-    
-    # Base Query
-    tx_query = session.query(Transaction).join(Member)
-    member_query = session.query(Member).filter(Member.active == True)
-    
-    if selected_group != "Todos":
-        tx_query = tx_query.filter(Member.group == selected_group)
-        member_query = member_query.filter(Member.group == selected_group)
-        
-    # KPIs Calculation
+
+    # Cargar movimientos pagados y gastos una sola vez para KPIs, gráficos y cierre anual
     try:
-        txs = tx_query.filter(Transaction.status == 'PAID').all()
-        
-        all_txs = session.query(Transaction).filter(Transaction.status == 'PAID').all()
-        all_expenses = session.query(Expense).all()
-        total_expenses_raw = sum(e.amount for e in all_expenses)
-        
-        months_order = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", 
-                        "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"]
-        
-        if selected_group == "Todos":
-            total_income = sum(t.amount for t in all_txs)
-            total_expenses = total_expenses_raw
-        elif selected_group == "Carlos":
-            total_inc_calc = 0.0
-            for t in all_txs:
-                m_idx = months_order.index(t.month) + 1 if t.month in months_order else 1
-                if t.member.group == "Carlos":
-                    total_inc_calc += t.amount
-                elif t.member.group == "Alejandro":
-                    total_inc_calc += t.amount * 0.20
-                elif t.member.group == "Aprendizaje":
-                    total_inc_calc += t.amount if m_idx >= 7 else (t.amount / 2.0)
-            total_income = total_inc_calc
-            
-            total_exp_calc = 0.0
-            for e in all_expenses:
-                m_idx = e.date.month if (hasattr(e, 'date') and e.date) else 1
-                total_exp_calc += e.amount if m_idx >= 7 else (e.amount / 2.0)
-            total_expenses = total_exp_calc
-        elif selected_group == "Alejandro":
-            total_inc_calc = 0.0
-            for t in all_txs:
-                m_idx = months_order.index(t.month) + 1 if t.month in months_order else 1
-                if t.member.group == "Alejandro":
-                    total_inc_calc += t.amount * 0.80
-                elif t.member.group == "Aprendizaje":
-                    total_inc_calc += 0.0 if m_idx >= 7 else (t.amount / 2.0)
-            total_income = total_inc_calc
-            
-            total_exp_calc = 0.0
-            for e in all_expenses:
-                m_idx = e.date.month if (hasattr(e, 'date') and e.date) else 1
-                total_exp_calc += 0.0 if m_idx >= 7 else (e.amount / 2.0)
-            total_expenses = total_exp_calc
-        elif selected_group == "Aprendizaje":
-            total_income = sum(t.amount for t in all_txs if t.member.group == "Aprendizaje")
-            total_expenses = total_expenses_raw
-        else:
-            total_income = sum(t.amount for t in txs)
-            total_expenses = 0
-            
-        net_profit = total_income - total_expenses
-        
+        all_txs_db = session.query(Transaction).filter(Transaction.status == 'PAID').all()
+        all_expenses_db = session.query(Expense).all()
+        _db_ok_fin = True
     except Exception as e_mig:
         session.rollback()
-        st.error(f"⚠️ Actualización Requerida en Pagos/Gastos: Selecciona el botón de mantenimiento abajo.")
-        
+        all_txs_db = []
+        all_expenses_db = []
+        _db_ok_fin = False
+        st.error("⚠️ Actualización Requerida en Pagos/Gastos: Selecciona el botón de mantenimiento abajo.")
         st.markdown("---")
         st.subheader("🔧 Herramientas de Mantenimiento Rápido")
-        
         if st.button("🛠️ FORZAR ACTUALIZACIÓN DE TABLAS"):
             try:
                 force_schema_update(engine)
                 st.success("✅ Tablas reparadas en la nube. ¡Recarga la página (F5)!")
             except Exception as e_mig_2:
                 st.error(f"Error forzando actualización: {e_mig_2}")
-        
-        txs = []
-        total_income = 0
-        total_expenses = 0
-        net_profit = 0
+
+    avail_years = get_available_years(all_txs_db, all_expenses_db)
+    year_filter_opts = [str(y) for y in avail_years] + ["📊 Histórico (Todos los Años)"]
+    default_yr_str = str(today_col.year)
+    default_yr_idx = year_filter_opts.index(default_yr_str) if default_yr_str in year_filter_opts else 0
+
+    col_hdr_yr, col_hdr_grp = st.columns([1, 1.3])
+    with col_hdr_yr:
+        selected_year_lbl = st.selectbox(
+            "📅 Año Fiscal:",
+            year_filter_opts,
+            index=default_yr_idx,
+            key="dash_selected_year",
+        )
+    with col_hdr_grp:
+        selected_group = st.selectbox("Filtrar por Grupo:", groups, key="dash_selected_group")
+
+    selected_year = int(selected_year_lbl) if selected_year_lbl.isdigit() else None
+    header_year_txt = str(selected_year) if selected_year is not None else "Histórico Multi-Año"
+    st.header(f"📊 Resumen del Club ({header_year_txt})")
+
+    member_query = session.query(Member).filter(Member.active == True)
+    if selected_group != "Todos":
+        member_query = member_query.filter(Member.group == selected_group)
+
+    months_order = list(_FIN_MONTHS)
+    annual_report = build_annual_closing_report(
+        all_txs=all_txs_db,
+        all_expenses=all_expenses_db,
+        target_year=selected_year,
+        selected_group=selected_group,
+    )
+    yearly_comp_rows = build_yearly_comparison(
+        all_txs=all_txs_db,
+        all_expenses=all_expenses_db,
+        selected_group=selected_group,
+    )
+    rep_sum = annual_report["summary"]
+    total_income = rep_sum["total_income"]
+    total_expenses = rep_sum["total_expenses"]
+    net_profit = rep_sum["net_profit"]
+
+    # Subconjunto de transacciones y gastos filtrados por año para los gráficos mensuales
+    if selected_year is not None:
+        all_txs = [t for t in all_txs_db if (t.year or today_col.year) == selected_year]
+        all_expenses_filtered = [
+            e for e in all_expenses_db
+            if (e.date.year if (hasattr(e, "date") and e.date) else today_col.year) == selected_year
+        ]
+    else:
+        all_txs = all_txs_db
+        all_expenses_filtered = all_expenses_db
     
     try:
         member_count = member_query.count()
@@ -690,57 +690,31 @@ if page == "Dashboard":
     monthly_data = {m: {"Income": 0.0, "Expense": 0.0} for m in months_order}
     data_exp_cat = [] # Detalle para gráfico apilado de gastos
     
-    # --- PROCESAR INGRESOS ---
-    # Usamos all_txs (todas las transacciones pagadas) para calcular pedazos según el Entrenador seleccionado
+    # --- PROCESAR INGRESOS (FILTRADOS POR AÑO Y GRUPO) ---
     for t in all_txs:
-        m = t.month
-        amt = t.amount
-        grp = t.member.group
-        
+        m = str(t.month or "").strip().upper()
         if m in monthly_data:
-            m_idx = months_order.index(m) + 1
-            if selected_group == "Todos":
-                monthly_data[m]["Income"] += amt
-            elif selected_group == "Carlos":
-                if grp == "Carlos": monthly_data[m]["Income"] += amt
-                elif grp == "Alejandro": monthly_data[m]["Income"] += amt * 0.20
-                elif grp == "Aprendizaje": monthly_data[m]["Income"] += amt if m_idx >= 7 else (amt / 2.0)
-            elif selected_group == "Alejandro":
-                if grp == "Alejandro": monthly_data[m]["Income"] += amt * 0.80
-                elif grp == "Aprendizaje": monthly_data[m]["Income"] += 0.0 if m_idx >= 7 else (amt / 2.0)
-            elif selected_group == "Aprendizaje":
-                if grp == "Aprendizaje": monthly_data[m]["Income"] += amt
-                
-    # --- PROCESAR GASTOS ---
+            monthly_data[m]["Income"] += calc_allocated_income(t, selected_group)
+
+    # --- PROCESAR GASTOS (FILTRADOS POR AÑO Y GRUPO) ---
     try:
-        expense_query = session.query(Expense)
-        all_expenses_list = expense_query.all()
-        for e in all_expenses_list:
+        for e in all_expenses_filtered:
             if hasattr(e, 'date') and e.date:
                 m_idx = e.date.month
                 m_str = months_order[m_idx - 1]
             else:
-                m_idx = 1
                 m_str = "SIN MES"
-                
-            amt = e.amount
-            # Aplicar partición de gastos si filtramos por Alejandro o Carlos (A partir de Julio: 100% Carlos, 0% Alejandro)
-            if selected_group == "Carlos":
-                allocated_exp = amt if m_idx >= 7 else (amt / 2.0)
-            elif selected_group == "Alejandro":
-                allocated_exp = 0.0 if m_idx >= 7 else (amt / 2.0)
-            else:
-                allocated_exp = amt
-                
-            if m_str in monthly_data:
+
+            allocated_exp = calc_allocated_expense(e, selected_group)
+            if m_str in monthly_data and allocated_exp > 0:
                 monthly_data[m_str]["Expense"] += allocated_exp
                 paid_by_val = getattr(e, 'paid_by', 'AlphaX (Caja)')
                 data_exp_cat.append({
                     "month": m_str,
-                    "Category": e.category or "General", 
-                    "Amount": allocated_exp, 
+                    "Category": e.category or "General",
+                    "Amount": allocated_exp,
                     "Pagado Por": paid_by_val,
-                    "Descripción": e.description
+                    "Descripción": e.description,
                 })
         df_exp = pd.DataFrame(data_exp_cat)
     except Exception as e:
@@ -837,39 +811,228 @@ if page == "Dashboard":
             df_disp.rename(columns={'month': 'Mes', 'Category': 'Categoría', 'Amount': 'Monto'}, inplace=True)
             st.dataframe(df_disp[["Mes", "Categoría", "Descripción", "Monto", "Pagado Por"]], use_container_width=True)
     
+    # --- REPORTE DE CIERRE ANUAL (RESUMEN DE TOTALES POR AÑO + EXCEL / CSV) ---
+    st.markdown("---")
+    st.subheader(f"📑 Reporte de Cierre Anual — Totales de {header_year_txt} ({selected_group})")
+    st.caption(
+        "Resumen contable consolidado del año con totales de ingresos, gastos, utilidad neta, comparativa año a año "
+        "y exportación oficial a Excel (9 hojas) o CSV para tu cierre fiscal."
+    )
+
+    rc1, rc2, rc3, rc4 = st.columns(4)
+    rc1.metric("💰 Total Ingresos", f"${rep_sum['total_income']:,.0f}", f"Prom. ${rep_sum['avg_monthly_income']:,.0f}/mes")
+    rc2.metric("📉 Total Gastos", f"${rep_sum['total_expenses']:,.0f}")
+    rc3.metric("⚖️ Utilidad Neta", f"${rep_sum['net_profit']:,.0f}", f"Margen {rep_sum['margin_pct']:.1f}%")
+    rc4.metric(
+        "🏆 Mejor Mes / Socios",
+        rep_sum["best_month"],
+        f"{rep_sum['unique_paying_members']} socios · {rep_sum['total_payments']} pagos",
+    )
+
+    tab_yr_mes, tab_yr_comp, tab_yr_det = st.tabs([
+        f"📅 Cierre Mes a Mes ({header_year_txt})",
+        "📊 Comparativa Año a Año",
+        "👥 Por Grupo, Cuenta y Deportista",
+    ])
+
+    with tab_yr_mes:
+        monthly_disp_rows = []
+        for r in annual_report["monthly_rows"]:
+            monthly_disp_rows.append({
+                "Mes": r["Mes"],
+                "Ingresos": f"${r['Ingresos']:,.0f}",
+                "Gastos": f"${r['Gastos']:,.0f}",
+                "Utilidad Neta": f"${r['Utilidad Neta']:,.0f}",
+                "Acumulado Neto": f"${r['Acumulado Neto']:,.0f}",
+                "Pagos ($>0)": r["Pagos ($>0)"],
+                "Socios Pagaron": r["Socios Pagaron"],
+            })
+        monthly_disp_rows.append({
+            "Mes": "🏁 TOTAL ANUAL",
+            "Ingresos": f"${rep_sum['total_income']:,.0f}",
+            "Gastos": f"${rep_sum['total_expenses']:,.0f}",
+            "Utilidad Neta": f"${rep_sum['net_profit']:,.0f}",
+            "Acumulado Neto": f"${rep_sum['net_profit']:,.0f}",
+            "Pagos ($>0)": rep_sum["total_payments"],
+            "Socios Pagaron": rep_sum["unique_paying_members"],
+        })
+        st.dataframe(pd.DataFrame(monthly_disp_rows), use_container_width=True, hide_index=True)
+
+    with tab_yr_comp:
+        if yearly_comp_rows:
+            comp_disp = [
+                {
+                    "Año": str(r["Año"]),
+                    "Total Ingresos": f"${r['Ingresos']:,.0f}",
+                    "Total Gastos": f"${r['Gastos']:,.0f}",
+                    "Utilidad Neta": f"${r['Utilidad Neta']:,.0f}",
+                    "Margen (%)": f"{r['Margen (%)']:.1f}%",
+                    "Prom. Mensual": f"${r['Prom. Mensual']:,.0f}",
+                    "Meses Activos": r["Meses Activos"],
+                    "Pagos": r["Pagos ($>0)"],
+                    "Socios Únicos": r["Socios Únicos"],
+                }
+                for r in yearly_comp_rows
+            ]
+            st.dataframe(pd.DataFrame(comp_disp), use_container_width=True, hide_index=True)
+
+            if len(yearly_comp_rows) >= 2:
+                df_comp_plot = pd.DataFrame(yearly_comp_rows)
+                df_comp_plot["Año"] = df_comp_plot["Año"].astype(str)
+                fig_yr = px.bar(
+                    df_comp_plot.melt(id_vars=["Año"], value_vars=["Ingresos", "Gastos", "Utilidad Neta"], var_name="Concepto", value_name="Monto"),
+                    x="Año", y="Monto", color="Concepto", barmode="group", text_auto=".2s",
+                    color_discrete_map={"Ingresos": "#00EEFF", "Gastos": "#FF5252", "Utilidad Neta": "#00FF88"},
+                )
+                fig_yr.update_layout(
+                    paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font_color="white",
+                    margin=dict(l=10, r=10, t=30, b=10),
+                )
+                st.plotly_chart(fig_yr, use_container_width=True, config={"displayModeBar": False})
+        else:
+            st.info("Aún no hay movimientos registrados para comparar años.")
+
+    with tab_yr_det:
+        cd1, cd2 = st.columns(2)
+        with cd1:
+            st.markdown("##### 👥 Ingresos por Grupo")
+            if annual_report["group_rows"]:
+                st.dataframe(
+                    pd.DataFrame([
+                        {
+                            "Grupo": r["Grupo"],
+                            "Ingresos": f"${r['Ingresos']:,.0f}",
+                            "% del Año": f"{r['% del Total']:.1f}%",
+                            "Pagos": r["Pagos ($>0)"],
+                            "Socios": r["Socios Únicos"],
+                        }
+                        for r in annual_report["group_rows"]
+                    ]),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            else:
+                st.caption("Sin ingresos en este periodo.")
+
+            st.markdown("##### 🏦 Ingresos por Cuenta Destino")
+            if annual_report["account_rows"]:
+                st.dataframe(
+                    pd.DataFrame([
+                        {
+                            "Cuenta": r["Cuenta Destino"],
+                            "Total Recibido": f"${r['Total Recibido']:,.0f}",
+                            "% del Año": f"{r['% del Total']:.1f}%",
+                        }
+                        for r in annual_report["account_rows"]
+                    ]),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            else:
+                st.caption("Sin cuentas registradas en este periodo.")
+
+        with cd2:
+            st.markdown("##### 📉 Gastos por Categoría")
+            if annual_report["exp_cat_rows"]:
+                st.dataframe(
+                    pd.DataFrame([
+                        {
+                            "Categoría": r["Categoría"],
+                            "Total Gastos": f"${r['Total Gastos']:,.0f}",
+                            "% del Año": f"{r['% del Total']:.1f}%",
+                            "Movs.": r["Movimientos"],
+                        }
+                        for r in annual_report["exp_cat_rows"]
+                    ]),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            else:
+                st.caption("Sin gastos en este periodo.")
+
+            st.markdown("##### 🏅 Total Aportado por Deportista en el Año")
+            if annual_report["member_rows"]:
+                st.dataframe(
+                    pd.DataFrame([
+                        {
+                            "Socio": r["Socio"],
+                            "Grupo": r["Grupo"],
+                            "Meses Cubiertos": r["Meses Cubiertos"],
+                            "Total Aportado": f"${r['Total Aportado']:,.0f}",
+                        }
+                        for r in annual_report["member_rows"]
+                    ]),
+                    use_container_width=True,
+                    hide_index=True,
+                    height=260,
+                )
+            else:
+                st.caption("Sin aportes de socios en este periodo.")
+
+    # Botones de descarga del reporte anual (Excel multi-hoja + CSV)
+    c_dl1, c_dl2 = st.columns(2)
+    safe_yr_slug = str(selected_year) if selected_year is not None else "historico"
+    safe_grp_slug = selected_group.lower().replace(" ", "_")
+    with c_dl1:
+        try:
+            xlsx_bytes = export_annual_report_excel(annual_report, yearly_comp_rows)
+            st.download_button(
+                f"📥 Descargar Reporte Anual Completo {header_year_txt} (Excel .xlsx)",
+                data=xlsx_bytes,
+                file_name=f"AlphaX_Cierre_Anual_{safe_yr_slug}_{safe_grp_slug}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                type="primary",
+                use_container_width=True,
+                key=f"dl_annual_xlsx_{safe_yr_slug}_{safe_grp_slug}",
+            )
+        except Exception as _x_err:
+            st.warning(f"No se pudo generar el Excel: {_x_err}")
+    with c_dl2:
+        csv_monthly_bytes = pd.DataFrame(annual_report["monthly_rows"]).to_csv(index=False).encode("utf-8-sig")
+        st.download_button(
+            f"⬇️ Descargar Resumen Mensual {header_year_txt} (CSV)",
+            data=csv_monthly_bytes,
+            file_name=f"AlphaX_Resumen_Mensual_{safe_yr_slug}_{safe_grp_slug}.csv",
+            mime="text/csv",
+            use_container_width=True,
+            key=f"dl_annual_csv_{safe_yr_slug}_{safe_grp_slug}",
+        )
+
     # --- DEUDORES / PENDIENTES ---
     st.markdown("---")
-    st.subheader("⚠️ Pendientes de Pago (Mes Actual)")
-    
-    # Logic: Active Members - Members with Paid Tx in Current Month (or Selected Year-Month in filter ideally)
-    # For now, let's assume we look at "February 2026" (Hardcoded context or dynamic)
-    # Let's make it dynamic based on current real date or a selector? 
-    # User asked for "Alerta del mes". Let's use current month dynamic.
-    
-    current_month_index = datetime.now().month - 1 # 0-11
-    months_list = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", 
-                   "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"]
-    current_month_name = months_list[current_month_index]
-    current_year = 2026 # Still forcing 2026 context per previous task
-    
-    # Alert Logic
-    current_day = datetime.now().day
-    if current_day > 10:
-        st.error(f"🚨 **Alerta de Cobro**: Estamos a día {current_day}. Verifica los pendientes abajo.")
-    elif current_day > 5:
-        st.warning(f"Estamos a día {current_day}. Recuerda enviar cobros pronto.")
-        
+    debtor_year = selected_year if selected_year is not None else today_col.year
+    months_list = list(_FIN_MONTHS)
+    default_m_idx = (today_col.month - 1) if debtor_year == today_col.year else 0
+    col_deb_h1, col_deb_h2 = st.columns([2.2, 1])
+    with col_deb_h1:
+        st.subheader(f"⚠️ Pendientes de Pago ({debtor_year})")
+    with col_deb_h2:
+        current_month_name = st.selectbox(
+            "Mes a revisar:",
+            months_list,
+            index=default_m_idx,
+            key=f"dash_debtor_month_{debtor_year}",
+        )
+    current_month_index = months_list.index(current_month_name)
+    current_year = debtor_year
+
+    # Alert Logic (solo para el mes calendario actual)
+    current_day = today_col.day
+    if debtor_year == today_col.year and current_month_index == (today_col.month - 1):
+        if current_day > 10:
+            st.error(f"🚨 **Alerta de Cobro**: Estamos a día {current_day}. Verifica los pendientes abajo.")
+        elif current_day > 5:
+            st.warning(f"Estamos a día {current_day}. Recuerda enviar cobros pronto.")
+
     # Query Debtors
     try:
-        # 1. Get all active members IDs (filtered by group if selected)
         active_m_query = session.query(Member).filter(Member.active == True)
         if selected_group != "Todos":
             active_m_query = active_m_query.filter(Member.group == selected_group)
-        
+
         active_members = active_m_query.all()
         active_ids = {m.id for m in active_members}
-        
-        # 2. Get members who PAID in current month
+
         paid_query = session.query(Transaction.member_id).join(Member).filter(
             Transaction.year == current_year,
             Transaction.month == current_month_name,
@@ -877,27 +1040,30 @@ if page == "Dashboard":
         )
         if selected_group != "Todos":
             paid_query = paid_query.filter(Member.group == selected_group)
-            
+
         paid_ids = {r[0] for r in paid_query.all()}
-        
-        # 3. Diff and Filter by Start Month
+
         pending_ids = active_ids - paid_ids
-        
+
         true_pending_members = []
         for m in active_members:
             if m.id in pending_ids:
-                m_start = getattr(m, 'start_month', 'ENERO')
-                m_start_idx = months_list.index(m_start) if m_start in months_list else 0
+                # Para años posteriores a 2026 (ej. 2027+), los socios activos ya están inscritos desde ENERO
+                if current_year > 2026:
+                    m_start_idx = 0
+                else:
+                    m_start = getattr(m, 'start_month', 'ENERO')
+                    m_start_idx = months_list.index(m_start) if m_start in months_list else 0
                 if m_start_idx <= current_month_index:
                     true_pending_members.append(m)
         pending_members = true_pending_members
-        
+
         col_d1, col_d2 = st.columns([1, 3])
         col_d1.metric("Pendientes", len(pending_members), delta_color="inverse")
-        
+
         with col_d2:
             if pending_members:
-                with st.expander(f":black[Ver Lista de {len(pending_members)} Deudores ({current_month_name})]", expanded=True):
+                with st.expander(f":black[Ver Lista de {len(pending_members)} Deudores ({current_month_name} {current_year})]", expanded=True):
                     # Prepare data with WhatsApp Link
                     dept_data = []
                     import urllib.parse
@@ -1169,20 +1335,33 @@ elif page == "Socios":
 
 # --- PAGE: NOVEDADES/PAGOS ---
 elif page == "Novedades/Pagos":
+    from annual_finance_report import MONTHS_ORDER as _PAY_MONTHS, colombia_today as _pay_today
+
     st.header("💰 Registrar Pago")
     
     session = SessionLocal()
-    
+    now_yr_pay = _pay_today().year
+    pay_year_options = list(range(min(2025, now_yr_pay - 1), max(2030, now_yr_pay + 4) + 1))
+    if "pay_selected_year" not in st.session_state or st.session_state["pay_selected_year"] not in pay_year_options:
+        st.session_state["pay_selected_year"] = now_yr_pay
+
+    def _jump_pay_year(target_yr: int):
+        st.session_state["pay_selected_year"] = target_yr
+
     col1, col2 = st.columns(2)
     
-    months_list = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", 
-                   "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"]
+    months_list = list(_PAY_MONTHS)
     
     members = session.query(Member).filter(Member.active == True).order_by(Member.name).all()
     member_names = ["+ Agregar Nuevo Socio..."] + [m.name for m in members]
     
     with col1:
-        selected_member_ui = st.selectbox("Seleccionar Socio", member_names)
+        selected_member_ui = st.selectbox("Seleccionar Socio", member_names, key="pay_sel_member")
+        selected_pay_year = st.selectbox(
+            "📅 Año del Pago:",
+            pay_year_options,
+            key="pay_selected_year",
+        )
         
         new_member_group = None
         new_member_start_month = "ENERO"
@@ -1214,21 +1393,25 @@ elif page == "Novedades/Pagos":
                 )
                 if last_tx and last_tx.amount:
                     last_amount = int(last_tx.amount)
-                    
-                m_start = getattr(mem_obj_temp, 'start_month', 'ENERO')
-                if m_start in months_list:
-                    member_start_idx = months_list.index(m_start)
+
+                # Solo restringir por mes de inscripción en 2026; a partir de 2027 todos los socios activos pueden pagar desde ENERO
+                if selected_pay_year <= 2026:
+                    m_start = getattr(mem_obj_temp, 'start_month', 'ENERO')
+                    if m_start in months_list:
+                        member_start_idx = months_list.index(m_start)
+                else:
+                    member_start_idx = 0
                     
                 paid_txs = (
                     session.query(Transaction.month)
                     .filter(
                         Transaction.member_id == mem_obj_temp.id,
-                        Transaction.year == 2026,
+                        Transaction.year == selected_pay_year,
                         Transaction.status == 'PAID'
                     )
                     .all()
                 )
-                paid_months = [m[0] for m in paid_txs]
+                paid_months = [str(m[0]).strip().upper() for m in paid_txs if m[0]]
     
     with col2:
         ath_key = str(mem_obj_temp.id) if mem_obj_temp else "nuevo"
@@ -1251,10 +1434,23 @@ elif page == "Novedades/Pagos":
         available_months = [m for m in valid_months if m not in paid_months]
         
         if not available_months:
-            st.warning("Este socio ya completó todos sus pagos de 2026.")
+            st.info(f"✅ Este socio ya completó todos sus pagos de **{selected_pay_year}**.")
+            next_y = selected_pay_year + 1
+            if next_y in pay_year_options:
+                st.button(
+                    f"➡️ Cambiar a Año {next_y} para registrar nuevos pagos",
+                    key=f"btn_jump_yr_{ath_key}_{next_y}",
+                    on_click=_jump_pay_year,
+                    args=(next_y,),
+                    use_container_width=True,
+                )
             start_month = None
         else:
-            start_month = st.selectbox("Mes de Inicio (Disponibles)", available_months)
+            start_month = st.selectbox(
+                f"Mes de Inicio ({selected_pay_year} · Disponibles)",
+                available_months,
+                key=f"pay_start_month_{ath_key}_{selected_pay_year}",
+            )
         
     with col4:
         # Payment Type / Frequency
@@ -1272,7 +1468,7 @@ elif page == "Novedades/Pagos":
         if not final_member_name:
             st.error("Por favor selecciona o ingresa el nombre del socio.")
         elif not start_month:
-            st.error("No hay meses disponibles para registrar el pago.")
+            st.error(f"No hay meses disponibles en {selected_pay_year}. Cambia al año {selected_pay_year + 1} para registrar el pago.")
         elif amount <= 0 and status == 'PAID':
             st.warning("⚠️ Ingresa un valor en 'Monto Manual' mayor a $0 (actualmente está en $0).")
         else:
@@ -1291,22 +1487,18 @@ elif page == "Novedades/Pagos":
             elif "Semestral" in package_type: duration = 6
             elif "Anual" in package_type: duration = 12
             
-            # Start Index
+            # Start Index & Selected Year (supports 2026, 2027, 2028... and crossing Dec -> Jan)
             start_idx = months_list.index(start_month)
-            start_year = 2026 # Default context
+            start_year = int(selected_pay_year)
+            created_periods = []
             
-            # Loop for creation
             for i in range(duration):
-                # Calculate current month/year for this iteration
                 current_month_idx = (start_idx + i) % 12
-                # Year increments if we cross December
                 year_offset = (start_idx + i) // 12
                 current_year = start_year + year_offset
-                
                 current_month_name = months_list[current_month_idx]
                 
-                # Logic: First month gets the Full Amount (Cash Basis).
-                # Subsequent months get $0 but are marked PAID to avoid "Debtor" flag.
+                # First month gets full amount (Cash Basis); subsequent package months $0 marked PAID
                 current_amount = amount if i == 0 else 0
                 
                 new_tx = Transaction(
@@ -1319,13 +1511,14 @@ elif page == "Novedades/Pagos":
                     received_by=received_by if i == 0 else "" # Solo la cuota 1 trae la plata real al banco
                 )
                 session.add(new_tx)
+                created_periods.append(f"{current_month_name[:3]} {current_year}")
             
             session.commit()
             st.cache_data.clear() # Invalida cache para que se actualicen Dashboard y Socios
             if duration > 1:
-                st.success(f"¡Paquete registrado! Se crearon {duration} pagos (Mes 1: ${amount:,.0f}, Resto: $0 cubierto).")
+                st.success(f"¡Paquete registrado ({', '.join(created_periods)})! Mes 1: ${amount:,.0f}, Resto: $0 cubierto.")
             else:
-                st.success("Pago registrado exitosamente!")
+                st.success(f"¡Pago de {start_month} {start_year} registrado exitosamente (${amount:,.0f})!")
             import time
             time.sleep(0.5)
             session.close()
@@ -1333,12 +1526,18 @@ elif page == "Novedades/Pagos":
             
     # --- HISTORIAL Y ANULACIÓN ---
     st.markdown("---")
-    st.subheader("📜 Historial de Pagos Recientes")
+    c_hp1, c_hp2 = st.columns([2.2, 1])
+    with c_hp1:
+        st.subheader("📜 Historial de Pagos Recientes")
+    with c_hp2:
+        hist_yr_opts = ["Todos los años"] + [str(y) for y in sorted(pay_year_options, reverse=True)]
+        hist_yr_filter = st.selectbox("Filtrar por año:", hist_yr_opts, key="pay_hist_year_filter")
     
-    # Get recent TXs
-    # Joined with Member to see names
     try:
-        recent_txs = session.query(Transaction).join(Member).order_by(Transaction.id.desc()).limit(20).all()
+        hist_q = session.query(Transaction).join(Member)
+        if hist_yr_filter.isdigit():
+            hist_q = hist_q.filter(Transaction.year == int(hist_yr_filter))
+        recent_txs = hist_q.order_by(Transaction.id.desc()).limit(50).all()
     except Exception as e_hist:
         session.rollback()
         st.error("⚠️ Actualización Requerida: El banco de datos necesita la nueva columna 'Cuenta Destino'.")
@@ -1354,17 +1553,24 @@ elif page == "Novedades/Pagos":
         recent_txs = []
     
     if recent_txs:
-        # Table data
-        hist_data = [{"ID": t.id, "Fecha": t.created_at, "Socio": t.member.name, "Mes": t.month, "Monto": f"${t.amount:,.0f}", "Cuenta Destino": t.received_by, "Estado": t.status} 
-                     for t in recent_txs]
-        st.dataframe(hist_data, use_container_width=True)
+        hist_data = [
+            {
+                "ID": t.id,
+                "Fecha": t.created_at,
+                "Socio": t.member.name,
+                "Año": t.year,
+                "Mes": t.month,
+                "Monto": f"${t.amount:,.0f}",
+                "Cuenta Destino": t.received_by,
+                "Estado": t.status,
+            }
+            for t in recent_txs
+        ]
+        st.dataframe(hist_data, use_container_width=True, hide_index=True)
         
-        # Delete Interface
         with st.expander("🗑️ Anular/Eliminar un Pago Incorrecto"):
             st.warning("Esta acción borrará el pago de la base de datos permanentemente.")
-            # Dropdown is safer than ID input
-            # Format: "ID: [123] - Juan Perez - $50.000"
-            options = {f"ID: {t.id} - {t.member.name} - ${t.amount:,.0f} ({t.month})": t.id for t in recent_txs}
+            options = {f"ID: {t.id} - {t.member.name} - ${t.amount:,.0f} ({t.month} {t.year})": t.id for t in recent_txs}
             selected_option = st.selectbox("Seleccionar Pago a Eliminar", list(options.keys()))
             
             if st.button("Eliminar Pago Seleccionado", type="primary"):
@@ -1378,13 +1584,14 @@ elif page == "Novedades/Pagos":
                 else:
                     st.error("No se encontró el pago.")
     else:
-        st.info("No hay pagos registrados aún.")
+        st.info("No hay pagos registrados para el filtro seleccionado.")
             
     session.close()
 
 # --- PAGE: GASTOS ---
 elif page == "Gastos":
     from database import Expense
+    from annual_finance_report import colombia_today as _exp_today
     st.header("📉 Gestión de Gastos")
     
     session = SessionLocal()
@@ -1400,11 +1607,10 @@ elif page == "Gastos":
         # New Field: Paid By
         payer = c4.selectbox("Pagado Por", ["Carlos"])
         
-        date_exp = st.date_input("Fecha", value=datetime.today())
+        date_exp = st.date_input("Fecha", value=_exp_today(), format="DD/MM/YYYY")
         
         submitted = st.form_submit_button("Registrar Gasto")
         if submitted and desc and amt > 0:
-            # Save new field
             exp = Expense(description=desc, amount=amt, category=cat, date=date_exp, paid_by=payer)
             session.add(exp)
             session.commit()
@@ -1412,13 +1618,23 @@ elif page == "Gastos":
             session.close(); st.rerun()
             
     st.markdown("---")
-    st.subheader("Historial de Gastos")
-    
-    expenses = session.query(Expense).order_by(Expense.date.desc()).limit(50).all()
+    c_gh1, c_gh2 = st.columns([2.2, 1])
+    with c_gh1:
+        st.subheader("Historial de Gastos")
+    all_exps_raw = session.query(Expense).order_by(Expense.date.desc()).all()
+    exp_years_avail = sorted({e.date.year for e in all_exps_raw if getattr(e, "date", None)} | {_exp_today().year, _exp_today().year + 1}, reverse=True)
+    with c_gh2:
+        exp_yr_filter = st.selectbox("Filtrar por año:", ["Todos los años"] + [str(y) for y in exp_years_avail], key="exp_hist_yr_filter")
+
+    expenses = [
+        e for e in all_exps_raw
+        if (not exp_yr_filter.isdigit()) or (getattr(e, "date", None) and e.date.year == int(exp_yr_filter))
+    ][:100]
     if expenses:
-        # Include Paid By in table
+        tot_exp_view = sum(float(e.amount or 0) for e in expenses)
+        st.caption(f"Mostrando **{len(expenses)}** gasto(s) · Total en vista: **${tot_exp_view:,.0f}**")
         data = [{"ID": e.id, "Fecha": e.date, "Descripción": e.description, "Categoría": e.category, "Monto": f"${e.amount:,.0f}", "Pagado Por": e.paid_by} for e in expenses]
-        st.dataframe(data, use_container_width=True)
+        st.dataframe(data, use_container_width=True, hide_index=True)
         
         # Selective Deletion for Expenses
         with st.expander("🗑️ Eliminar un Gasto"):
