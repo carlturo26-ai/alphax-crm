@@ -23,6 +23,7 @@ from weather_service import colombia_today, deg_to_compass, fetch_race_weather
 from interactive_course_charts import (
     render_interactive_pacing_zoom_widget,
     render_synced_elevation_planimetry_widget,
+    render_unified_race_telemetry_widget,
 )
 from fit_export_ui import render_garmin_fit_export_panel
 from race_strategy_engine import DEFAULT_WIND_EXPOSURE, WIND_EXPOSURE_PRESETS, format_hms, format_time_delta
@@ -1995,20 +1996,18 @@ def render_running_strategy_section(
             st.dataframe(pd.DataFrame(re_sens_rows), use_container_width=True, hide_index=True)
             st.caption("💡 **Tiempo en Llano (Palladino)** = `v = RE × (W/kg)` sin desnivel ni clima. **Tiempo en ESTE Circuito** incluye las subidas/bajadas reales del GPX/FIT, el viento y la altitud respecto a donde entrena.")
 
-    # ── MAPA GPS REAL DE CALLES + ALTIMETRÍA SINCRONIZADA (UNIFICADO CON RITMO / STRYD / VIENTO / GELES) ──
-    st.markdown("#### 🗺️ Mapa GPS Real del Circuito y Altimetría Sincronizada")
-    render_synced_elevation_planimetry_widget(
+    # ── DASHBOARD UNIFICADO: MAPA GPS REAL + ALTIMETRÍA + RITMO / GAP / STRYD / GELES CON ZOOM 100% SINCRONIZADO ──
+    st.markdown("#### 🗺️ Mapa GPS Real, Altimetría y Plan de Pacing Sincronizados (Zoom Único en Todas las Gráficas)")
+    render_unified_race_telemetry_widget(
         route_data=route_data,
-        height=595,
         sim=sim,
         sport="running",
+        ftp_or_rcp=run_cp_w,
         wind_from_deg=wind_deg,
         wind_kmh=wind_kmh,
-        ftp_or_rcp=run_cp_w,
+        include_wind_chart=False,
+        compact_mobile=False,
     )
-
-    # ── GRÁFICA PRINCIPAL DE PACING INTERACTIVO CON ZOOM EN VIVO ──
-    render_interactive_pacing_zoom_widget(sim, sport="running", ftp_or_rcp=run_cp_w, height=535)
 
     # ── ESTRATEGIA NUTRICIONAL Y CALENDARIO EXACTO DE GELES ─────────
     gel_pills = ""

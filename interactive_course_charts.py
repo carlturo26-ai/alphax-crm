@@ -1635,3 +1635,908 @@ def render_interactive_pacing_zoom_widget(
 </html>"""
 
     components.html(html_doc, height=height, scrolling=False)
+
+
+def render_unified_race_telemetry_widget(
+    route_data: dict,
+    sim: dict,
+    sport: str = "cycling",
+    ftp_or_rcp: float = 250.0,
+    wind_from_deg: float = 0.0,
+    wind_kmh: float = 0.0,
+    include_wind_chart: bool = True,
+    compact_mobile: bool = False,
+):
+    """
+    Dashboard unificado 100% sincronizado (60 FPS, 0 ms de latencia) con TODAS las gráficas
+    dentro del mismo contexto interactivo (compatible con Safari, iOS PWA, Chrome y Edge):
+      1. Barra superior maestra: Tiempo Objetivo, Velocidad/Ritmo, GAP (Running), Potencia (W / NP / %FTP / %rCP),
+         Viento efectivo del tramo, Distancia, +D/−D, Pendiente Med/Máx y Altitud.
+      2. Fila 1: Altimetría Mapa de Calor + Mapa GPS Real de Calles (Leaflet: Calles/Claro/Oscuro/Satélite/Topo).
+      3. Fila 2: Plan de Pacing (Altimetría + Potencia Objetivo / Ritmo + GAP + Geles).
+      4. Fila 3 (Ciclismo opcional): Velocidad Estimada (km/h) vs Viento Relativo (En Contra / A Favor).
+      Al hacer zoom o seleccionar cualquier puerto/tramo en CUALQUIER gráfica, TODAS las demás gráficas
+      y el Mapa GPS se sincronizan instantáneamente a ese mismo tramo exacto.
+    """
+    payload = _downsample_route_for_synced_widget(
+        route_data=route_data,
+        sim=sim,
+        sport=sport,
+        wind_from_deg=wind_from_deg,
+        wind_kmh=wind_kmh,
+        ftp_or_rcp=ftp_or_rcp,
+        max_pts=340,
+    )
+    if not payload or not payload.get("dist_km") or not payload.get("has_sim"):
+        return
+
+    # Enriquecer payload con series específicas de Running (pace_min, gap_min, gel markers en elevación)
+    segs = route_data.get("segments") or []
+    sim_segs = (sim.get("segments") or []) if isinstance(sim, dict) else []
+    n_raw = len(segs)
+    step = max(1, int(math.ceil(n_raw / 340.0)))
+    is_run = sport == "running"
+
+    pace_min_arr = []
+    gap_min_arr = []
+    if is_run:
+        for idx_chunk, i in enumerate(range(0, n_raw, step)):
+            s_chunk = sim_segs[i : i + step]
+            p_sec = float(payload["pace_sec"][idx_chunk])
+            t_sum = max(0.05, sum(float(sc.get("dt_s", sc.get("time_seg_s", 1.0))) for sc in s_chunk))
+            g_sec = sum(float(sc.get("gap_sec_km", p_sec)) * float(sc.get("dt_s", sc.get("time_seg_s", 1.0))) for sc in s_chunk) / t_sum
+            pace_min_arr.append(round(p_sec / 60.0, 3))
+            gap_min_arr.append(round(g_sec / 60.0, 3))
+
+    gel_chart_pts = []
+    if is_run and isinstance(sim.get("nutrition"), dict):
+        d_arr = payload["dist_km"]
+        e_arr = payload["ele_m"]
+        for g in sim["nutrition"].get("gel_schedule", [])[:14]:
+            g_km = float(g.get("km", 0.0))
+            near_i = min(range(len(d_arr)), key=lambda idx: abs(d_arr[idx] - g_km))
+            gel_chart_pts.append({
+                "km": round(g_km, 2),
+                "ele": e_arr[near_i],
+                "label": f"G{g['gel_num']}",
+                "hover": f"⚡ Gel #{g['gel_num']} · Km {g_km:.1f} ({g['time_str']}) · {g['cho_g']}g",
+            })
+
+    payload["pace_min"] = pace_min_arr
+    payload["gap_min"] = gap_min_arr
+    payload["gels_chart"] = gel_chart_pts
+    show_wind_panel = bool(include_wind_chart and not is_run)
+    payload["show_wind_panel"] = show_wind_panel
+
+    uid = "uni_" + uuid.uuid4().hex[:8]
+    data_json = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+    has_wind_arrows = len(payload.get("wind_arrows") or []) > 0
+    has_gels = len(payload.get("gel_pins") or []) > 0
+
+    color_btns = [
+        '<button class="pill active" data-cmode="grade">⛰️ Desnivel</button>',
+        '<button class="pill" data-cmode="wind">🌬️ Viento</button>',
+        '<button class="pill" data-cmode="power">⚡ Potencia (W)</button>',
+    ]
+    if is_run:
+        color_btns.append('<button class="pill" data-cmode="pace">🏃 Ritmo (/km)</button>')
+    color_btns_html = "".join(color_btns)
+
+    extra_toggles = []
+    if has_wind_arrows:
+        extra_toggles.append(f'<button id="btn_wind_{uid}" class="pill active" title="Mostrar/ocultar flechas de viento">🧭 Viento</button>')
+    if has_gels:
+        extra_toggles.append(f'<button id="btn_gels_{uid}" class="pill active" title="Mostrar/ocultar pines GPS de geles">🥤 Geles</button>')
+    extra_toggles_html = "".join(extra_toggles)
+
+    row1_h = 330 if compact_mobile else 375
+    row2_h = 365 if compact_mobile else 400
+    row3_h = (225 if compact_mobile else 245) if show_wind_panel else 0
+    total_h = (210 if compact_mobile else 195) + row1_h + row2_h + (row3_h + 18 if show_wind_panel else 0)
+
+    if is_run:
+        vel_lbl = "🏃 Ritmo Obj. / Vel."
+        m4_lbl = "🏔️ GAP (Llano)"
+        pwr_lbl = "⚡ Stryd · % rCP"
+        pacing_title = "🏃‍♂️ Altimetría + Ritmo (Verde) · GAP (Cyan) · Potencia Stryd (Amarillo) [Zoom Sincronizado]"
+    else:
+        vel_lbl = "🚀 Vel. Media"
+        m4_lbl = "⚡ Potencia (AP / NP)"
+        pwr_lbl = "🎯 Intensidad (% FTP)"
+        pacing_title = "⚡ Altimetría + Potencia Objetivo (Amarillo) · Velocidad (Verde) [Zoom Sincronizado]"
+
+    wind_box_html = (
+        f'<div class="chart-box" style="margin-top:10px;"><div id="wind_{uid}" style="width:100%; height:{row3_h}px;"></div></div>'
+        if show_wind_panel
+        else ""
+    )
+
+    html_doc = f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  * {{ box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
+  body {{ background: transparent; color: #E2E8F0; overflow: hidden; }}
+  .wrap {{
+    background: #0B101A;
+    border: 1.5px solid rgba(0, 238, 255, 0.30);
+    border-radius: 14px;
+    padding: 10px 12px 9px 12px;
+  }}
+  .bar {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: linear-gradient(135deg, rgba(16,24,40,0.97), rgba(10,14,24,0.99));
+    border: 1.5px solid rgba(0,238,255,0.34);
+    border-radius: 10px;
+    padding: 8px 11px;
+    margin-bottom: 8px;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }}
+  .bar.zoomed {{
+    border-color: #FFD700;
+    box-shadow: 0 0 18px rgba(255, 215, 0, 0.28);
+  }}
+  .badge {{
+    font-size: 0.71rem;
+    font-weight: 900;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(0, 238, 255, 0.14);
+    color: #00EEFF;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+  }}
+  .bar.zoomed .badge {{
+    background: rgba(255, 215, 0, 0.20);
+    color: #FFD700;
+  }}
+  .metrics {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 11px;
+    align-items: center;
+    font-size: 0.75rem;
+  }}
+  .m {{ display: flex; flex-direction: column; line-height: 1.22; }}
+  .m .lbl {{ font-size: 0.59rem; color: #8E9BAE; font-weight: 700; text-transform: uppercase; }}
+  .m .val {{ font-size: 0.84rem; font-weight: 900; color: #FFFFFF; }}
+  .btn-reset {{
+    background: rgba(255, 255, 255, 0.08);
+    color: #E2E8F0;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    cursor: pointer;
+    white-space: nowrap;
+  }}
+  .btn-reset:hover {{ background: rgba(255, 215, 0, 0.22); border-color: #FFD700; color: #FFFFFF; }}
+  .toolbar {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: rgba(14, 18, 28, 0.94);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 9px;
+    padding: 6px 10px;
+    margin-bottom: 8px;
+  }}
+  .tb-group {{ display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }}
+  .tb-lbl {{ font-size: 0.66rem; font-weight: 800; color: #94A3B8; text-transform: uppercase; letter-spacing: 0.3px; margin-right: 2px; }}
+  .pill {{
+    background: rgba(255,255,255,0.05);
+    color: #CBD5E1;
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: 0.70rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+  }}
+  .pill:hover {{ border-color: #00EEFF; color: #FFFFFF; }}
+  .pill.active {{ background: rgba(0, 238, 255, 0.18); color: #00EEFF; border-color: #00EEFF; font-weight: 800; }}
+  .grid {{
+    display: grid;
+    grid-template-columns: 1.06fr 1.18fr;
+    gap: 10px;
+    align-items: stretch;
+  }}
+  @media (max-width: 780px) {{
+    .grid {{ grid-template-columns: 1fr; }}
+  }}
+  .chart-box {{
+    background: #0E121C;
+    border: 1px solid rgba(255,255,255,0.09);
+    border-radius: 10px;
+    overflow: hidden;
+    position: relative;
+  }}
+  .leaflet-container {{ background: #0E121C !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important; }}
+  .map-legend {{
+    position: absolute; bottom: 8px; left: 8px; z-index: 650;
+    background: rgba(11, 16, 26, 0.88); backdrop-filter: blur(6px);
+    border: 1px solid rgba(255,255,255,0.16); border-radius: 8px;
+    padding: 4px 8px; font-size: 0.66rem; color: #E2E8F0;
+    display: flex; flex-wrap: wrap; gap: 7px; align-items: center;
+    pointer-events: none; max-width: calc(100% - 88px);
+  }}
+  .lg-dot {{ display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 3px; vertical-align: middle; }}
+  .map-hud {{
+    position: absolute; top: 8px; right: 8px; z-index: 650;
+    background: rgba(11, 16, 26, 0.92); border: 1px solid rgba(0, 238, 255, 0.45);
+    border-radius: 8px; padding: 4px 9px; font-size: 0.70rem; font-weight: 800;
+    color: #FFFFFF; pointer-events: none; display: none; box-shadow: 0 3px 10px rgba(0,0,0,0.45);
+  }}
+  .pin-lbl {{
+    background: rgba(10, 14, 24, 0.92); color: #FFFFFF; border-radius: 999px;
+    padding: 2px 7px; font-size: 10px; font-weight: 900; white-space: nowrap;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.55);
+  }}
+  .hint {{
+    font-size: 0.68rem; color: #8E9BAE; margin-top: 7px;
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px;
+  }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="bar_{uid}" class="bar">
+    <span id="badge_{uid}" class="badge">🗺️ CIRCUITO COMPLETO · SYNC</span>
+    <div class="metrics">
+      <div class="m"><span class="lbl">Tramo</span><span id="m_range_{uid}" class="val">—</span></div>
+      <div class="m"><span class="lbl">Distancia</span><span id="m_dist_{uid}" class="val" style="color:#00EEFF;">—</span></div>
+      <div class="m"><span class="lbl">⏱️ Tiempo Obj.</span><span id="m_time_{uid}" class="val" style="color:#00EEFF;">—</span></div>
+      <div class="m"><span class="lbl">{vel_lbl}</span><span id="m_vel_{uid}" class="val" style="color:#00FF88;">—</span></div>
+      <div class="m"><span class="lbl">{m4_lbl}</span><span id="m_m4_{uid}" class="val" style="color:{'#38BDF8' if is_run else '#FFD700'};">—</span></div>
+      <div class="m"><span class="lbl">{pwr_lbl}</span><span id="m_pwr_{uid}" class="val" style="color:{'#FFD700' if is_run else '#C084FC'};">—</span></div>
+      <div class="m"><span class="lbl">🌬️ Viento Tramo</span><span id="m_wnd_{uid}" class="val" style="color:#38BDF8;">—</span></div>
+      <div class="m"><span class="lbl">⛰️ Desnivel + / −</span><span class="val"><span id="m_pos_{uid}" style="color:#FF5252;">—</span> <span style="color:#64748B;">/</span> <span id="m_neg_{uid}" style="color:#38BDF8;">—</span></span></div>
+      <div class="m"><span class="lbl">📐 Pend. Med / Máx</span><span id="m_grd_{uid}" class="val" style="color:#FFAA00;">—</span></div>
+      <div class="m"><span class="lbl">🏔️ Altitud</span><span id="m_ele_{uid}" class="val">—</span></div>
+    </div>
+    <button id="reset_{uid}" class="btn-reset" title="Restaurar todas las gráficas y mapa">🔄 Ver circuito completo</button>
+  </div>
+
+  <div class="toolbar">
+    <div class="tb-group" id="cmode_grp_{uid}">
+      <span class="tb-lbl">🎨 Colorear ruta:</span>
+      {color_btns_html}
+      {extra_toggles_html}
+    </div>
+    <div class="tb-group" id="bmap_grp_{uid}">
+      <span class="tb-lbl">🌍 Mapa:</span>
+      <button class="pill active" data-bmap="osm">🗺️ Calles</button>
+      <button class="pill" data-bmap="voyager">✨ Claro</button>
+      <button class="pill" data-bmap="dark">🌙 Oscuro</button>
+      <button class="pill" data-bmap="sat">🛰️ Satélite</button>
+      <button class="pill" data-bmap="topo">🏔️ Topo</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="chart-box"><div id="elev_{uid}" style="width:100%; height:{row1_h}px;"></div></div>
+    <div class="chart-box" style="height:{row1_h}px;">
+      <div id="map_{uid}" style="width:100%; height:100%;"></div>
+      <div id="hud_{uid}" class="map-hud"></div>
+      <div id="legend_{uid}" class="map-legend"></div>
+    </div>
+  </div>
+
+  <div class="chart-box" style="margin-top:10px;">
+    <div id="pac_{uid}" style="width:100%; height:{row2_h}px;"></div>
+  </div>
+  {wind_box_html}
+
+  <div class="hint">
+    <span>🔗 <b>Zoom 100% Sincronizado:</b> haz zoom o selecciona un puerto/tramo en <b>cualquier gráfica</b> y todas las demás gráficas + el Mapa GPS se enfocan juntas en ese tramo con su tiempo, velocidad y vatios objetivo.</span>
+    <span>🖱️ Doble clic en cualquier gráfica o pulsa <b>Ver circuito completo</b> para restaurar.</span>
+  </div>
+</div>
+
+<script>
+(function() {{
+  const D = {data_json};
+  const N = D.dist_km.length;
+  const isRun = D.sport === "running";
+  const elevDiv = document.getElementById("elev_{uid}");
+  const pacDiv = document.getElementById("pac_{uid}");
+  const windDiv = D.show_wind_panel ? document.getElementById("wind_{uid}") : null;
+  const mapDiv = document.getElementById("map_{uid}");
+  const barEl = document.getElementById("bar_{uid}");
+  const badgeEl = document.getElementById("badge_{uid}");
+  const hudEl = document.getElementById("hud_{uid}");
+  const legendEl = document.getElementById("legend_{uid}");
+
+  function fmtPace(sec) {{
+    if (!isFinite(sec) || sec <= 0) return "—";
+    const s = Math.max(120, Math.min(1800, Math.round(sec)));
+    return `${{Math.floor(s / 60)}}:${{String(s % 60).padStart(2, "0")}}`;
+  }}
+  function fmtHMS(sec) {{
+    const t = Math.max(0, Math.round(sec));
+    const h = Math.floor(t / 3600);
+    const m = Math.floor((t % 3600) / 60);
+    const s = t % 60;
+    if (h > 0) return `${{h}}:${{String(m).padStart(2, "0")}}:${{String(s).padStart(2, "0")}}`;
+    return `${{String(m).padStart(2, "0")}}:${{String(s).padStart(2, "0")}}`;
+  }}
+  function lerpColor(hexA, hexB, t) {{
+    t = Math.max(0, Math.min(1, t));
+    const a = parseInt(hexA.slice(1), 16), b = parseInt(hexB.slice(1), 16);
+    const rr = Math.round(((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * t);
+    const rg = Math.round(((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * t);
+    const rb = Math.round((a & 255) + ((b & 255) - (a & 255)) * t);
+    return `rgb(${{rr}},${{rg}},${{rb}})`;
+  }}
+
+  const pMin = D.power_w.length ? Math.min(...D.power_w) : 100;
+  const pMax = D.power_w.length ? Math.max(...D.power_w) : 350;
+  const paceMin = D.pace_sec.length ? Math.min(...D.pace_sec) : 220;
+  const paceMax = D.pace_sec.length ? Math.max(...D.pace_sec) : 360;
+
+  function segColor(idx, mode) {{
+    if (mode === "wind") {{
+      const hw = D.headwind_kmh[idx] || 0;
+      if (hw >= 3.0) return lerpColor("#38BDF8", "#FF2E43", Math.min(1, hw / 18.0));
+      if (hw <= -3.0) return lerpColor("#38BDF8", "#00E676", Math.min(1, Math.abs(hw) / 18.0));
+      return "#38BDF8";
+    }}
+    if (mode === "power") {{
+      const t = (D.power_w[idx] - pMin) / Math.max(10, pMax - pMin);
+      return t < 0.5 ? lerpColor("#6B4E00", "#FFB300", t * 2) : lerpColor("#FFB300", "#FFF176", (t - 0.5) * 2);
+    }}
+    if (mode === "pace") {{
+      const t = (D.pace_sec[idx] - paceMin) / Math.max(10, paceMax - paceMin);
+      return t < 0.5 ? lerpColor("#00E676", "#FFD600", t * 2) : lerpColor("#FFD600", "#FF3B30", (t - 0.5) * 2);
+    }}
+    return D.colors[idx];
+  }}
+
+  function buildHoverHtml(i) {{
+    let txt = `<b>Km ${{D.dist_km[i].toFixed(2)}}</b> · Alt: <b>${{Math.round(D.ele_m[i])}} m</b><br>`
+            + `Pend: <b>${{D.grade_pct[i] >= 0 ? "+" : ""}}${{D.grade_pct[i].toFixed(1)}}%</b> (${{D.labels[i]}})`;
+    if (isRun) {{
+      txt += `<br>Ritmo: <b>${{fmtPace(D.pace_sec[i])}}/km</b> · Stryd: <b>${{Math.round(D.power_w[i])}} W</b>`;
+    }} else {{
+      const pct = D.ftp_or_rcp > 40 ? ` (${{Math.round(D.power_w[i]/D.ftp_or_rcp*100)}}% FTP)` : "";
+      txt += `<br>Potencia: <b>${{Math.round(D.power_w[i])}} W</b>${{pct}} · Vel: <b>${{D.speed_kmh[i].toFixed(1)}} km/h</b>`;
+    }}
+    txt += `<br>Viento rel: <b>${{D.headwind_kmh[i] >= 0 ? "+" : ""}}${{D.headwind_kmh[i].toFixed(1)}} km/h</b>`;
+    return txt;
+  }}
+  const hoverTexts = D.dist_km.map((_, i) => buildHoverHtml(i));
+
+  // ── 1. ALTIMETRÍA MAPA DE CALOR (IZQUIERDA) ──
+  const elevMin = Math.min(...D.ele_m), elevMax = Math.max(...D.ele_m);
+  const elevPad = Math.max(25, elevMax - elevMin) * 0.12;
+  const yFloor = Math.max(0, elevMin - elevPad);
+
+  function buildColoredElevPolys(yaxisRef) {{
+    const out = [];
+    let rs = 0;
+    for (let i = 1; i <= N; i++) {{
+      if (i === N || D.colors[i] !== D.colors[rs]) {{
+        const endI = Math.min(N - 1, i);
+        const xs = [], ys = [];
+        for (let k = rs; k <= endI; k++) {{ xs.push(D.dist_km[k]); ys.push(D.ele_m[k]); }}
+        if (xs.length >= 2) {{
+          const tr = {{
+            x: xs.concat([xs[xs.length - 1], xs[0], xs[0]]),
+            y: ys.concat([yFloor, yFloor, ys[0]]),
+            type: "scatter", mode: "lines", fill: "toself",
+            fillcolor: D.rgbas[rs], line: {{ color: D.colors[rs], width: 0.5 }},
+            hoverinfo: "skip", showlegend: false
+          }};
+          if (yaxisRef) {{ tr.xaxis = "x"; tr.yaxis = yaxisRef; }}
+          out.push(tr);
+        }}
+        rs = i;
+      }}
+    }}
+    return out;
+  }}
+
+  const elevTraces = buildColoredElevPolys(null);
+  const elevMainTraceIdx = elevTraces.length;
+  elevTraces.push({{
+    x: D.dist_km, y: D.ele_m, type: "scatter", mode: "lines+markers",
+    line: {{ color: "rgba(255,255,255,0.74)", width: 1.5 }},
+    marker: {{ size: 4.5, color: D.colors, line: {{ width: 0 }} }},
+    text: hoverTexts, hovertemplate: "%{{text}}<extra></extra>", showlegend: false
+  }});
+  const elevCursorIdx = elevTraces.length;
+  elevTraces.push({{
+    x: [null], y: [null], type: "scatter", mode: "markers",
+    marker: {{ size: 12, color: "#00EEFF", line: {{ color: "#FFFFFF", width: 2.5 }} }},
+    hoverinfo: "skip", showlegend: false
+  }});
+
+  const elevLayout = {{
+    title: {{ text: "⛰️ Altimetría — Mapa de Calor (Arrastra para Zoom)", font: {{ color: "#FFFFFF", size: 12 }}, x: 0.02 }},
+    paper_bgcolor: "#0E121C", plot_bgcolor: "#0E121C",
+    font: {{ color: "#CBD5E1", size: 10.5 }},
+    margin: {{ l: 48, r: 12, t: 34, b: 36 }},
+    xaxis: {{ title: "Distancia (km)", gridcolor: "rgba(255,255,255,0.06)", zeroline: false }},
+    yaxis: {{ title: "Altitud (m)", range: [yFloor, elevMax + elevPad], gridcolor: "rgba(255,255,255,0.06)", zeroline: false }},
+    dragmode: "zoom", hovermode: "closest"
+  }};
+
+  // ── 2. GRÁFICA DE PACING + POTENCIA / RITMO (FILA 2) ──
+  const pacTraces = [];
+  let pacLayout = {{}};
+  if (isRun) {{
+    const pTexts = D.dist_km.map((km, i) =>
+      `<b>Km ${{km.toFixed(2)}}</b><br>Ritmo Real: <b>${{fmtPace(D.pace_sec[i])}} /km</b> (${{D.speed_kmh[i].toFixed(1)}} km/h)<br>GAP: <b>${{fmtPace(D.gap_min[i]*60)}} /km</b><br>Potencia Stryd: <b>${{D.power_w[i].toFixed(0)}} W</b>${{D.ftp_or_rcp > 40 ? ` (${{Math.round(D.power_w[i]/D.ftp_or_rcp*100)}}% rCP)` : ""}}<br>Altitud: ${{Math.round(D.ele_m[i])}} m · Pend: ${{D.grade_pct[i] >= 0 ? "+" : ""}}${{D.grade_pct[i].toFixed(1)}}%`
+    );
+    pacTraces.push({{
+      x: D.dist_km, y: D.pace_min, name: "🏃‍♂️ Ritmo Real (min/km)",
+      type: "scatter", mode: "lines", line: {{ color: "#00FF88", width: 2.5 }},
+      text: pTexts, hovertemplate: "%{{text}}<extra></extra>", xaxis: "x", yaxis: "y"
+    }});
+    pacTraces.push({{
+      x: D.dist_km, y: D.gap_min, name: "🏔️ Ritmo GAP (Llano)",
+      type: "scatter", mode: "lines", line: {{ color: "#38BDF8", width: 1.7, dash: "dot" }},
+      hoverinfo: "skip", xaxis: "x", yaxis: "y"
+    }});
+    pacTraces.push({{
+      x: D.dist_km, y: D.power_w, name: "⚡ Potencia Stryd (W)",
+      type: "scatter", mode: "lines", line: {{ color: "#FFD700", width: 2.2 }},
+      hovertemplate: "⚡ Stryd: <b>%{{y:.0f}} W</b><extra></extra>", xaxis: "x", yaxis: "y2"
+    }});
+    buildColoredElevPolys("y3").forEach(tr => pacTraces.push(tr));
+    pacTraces.push({{
+      x: D.dist_km, y: D.ele_m, name: "⛰️ Altimetría (m)",
+      type: "scatter", mode: "lines", line: {{ color: "rgba(255,255,255,0.68)", width: 1.3 }},
+      hovertemplate: "Altitud: <b>%{{y:.0f}} m</b><extra></extra>", xaxis: "x", yaxis: "y3"
+    }});
+    if (D.gels_chart && D.gels_chart.length) {{
+      pacTraces.push({{
+        x: D.gels_chart.map(g => g.km), y: D.gels_chart.map(g => g.ele),
+        name: "⚡ Toma de Gel", type: "scatter", mode: "markers+text",
+        marker: {{ size: 9, color: "#FFAA00", symbol: "diamond", line: {{ color: "#FFFFFF", width: 1.1 }} }},
+        text: D.gels_chart.map(g => g.label), textposition: "top center",
+        textfont: {{ color: "#FFAA00", size: 9.5 }},
+        hovertext: D.gels_chart.map(g => g.hover), hovertemplate: "<b>%{{hovertext}}</b><extra></extra>",
+        xaxis: "x", yaxis: "y3"
+      }});
+    }}
+    const pMinV = Math.max(2.5, Math.min(...D.pace_min, ...D.gap_min) - 0.35);
+    const pMaxV = Math.min(14.0, Math.max(...D.pace_min, ...D.gap_min) + 0.35);
+    const stepT = (pMaxV - pMinV) <= 3.5 ? 0.5 : 1.0;
+    const tVals = [], tTxt = [];
+    for (let v = Math.floor(pMinV / stepT) * stepT; v <= pMaxV + 0.01; v += stepT) {{
+      tVals.push(Number(v.toFixed(2))); tTxt.push(fmtPace(v * 60));
+    }}
+    pacLayout = {{
+      title: {{ text: "{pacing_title}", font: {{ color: "#FFFFFF", size: 12 }}, x: 0.01 }},
+      paper_bgcolor: "#0E121C", plot_bgcolor: "#0E121C", font: {{ color: "#E2E8F0", size: 10.5 }},
+      margin: {{ l: 52, r: 52, t: 42, b: 36 }},
+      legend: {{ orientation: "h", yanchor: "bottom", y: 1.01, xanchor: "right", x: 1, font: {{ size: 10 }} }},
+      hovermode: "x unified", dragmode: "zoom",
+      xaxis: {{ title: "Distancia (km)", domain: [0, 1], gridcolor: "rgba(255,255,255,0.06)", anchor: "y3" }},
+      yaxis: {{ title: "Ritmo (min/km)", domain: [0.34, 1.0], range: [pMaxV, pMinV], tickvals: tVals, ticktext: tTxt, gridcolor: "rgba(255,255,255,0.06)", color: "#00FF88" }},
+      yaxis2: {{ title: "Stryd (W)", overlaying: "y", side: "right", showgrid: false, color: "#FFD700" }},
+      yaxis3: {{ title: "Altitud (m)", domain: [0.0, 0.28], range: [yFloor, elevMax + elevPad], gridcolor: "rgba(255,255,255,0.05)", color: "#94A3B8" }}
+    }};
+  }} else {{
+    const cTexts = D.dist_km.map((km, i) =>
+      `<b>Km ${{km.toFixed(2)}}</b><br>Potencia Obj.: <b>${{D.power_w[i].toFixed(0)}} W</b>${{D.ftp_or_rcp > 40 ? ` (${{Math.round(D.power_w[i]/D.ftp_or_rcp*100)}}% FTP)` : ""}}<br>Velocidad: <b>${{D.speed_kmh[i].toFixed(1)}} km/h</b><br>Altitud: ${{Math.round(D.ele_m[i])}} m · Pend: ${{D.grade_pct[i] >= 0 ? "+" : ""}}${{D.grade_pct[i].toFixed(1)}}%`
+    );
+    pacTraces.push({{
+      x: D.dist_km, y: D.power_w, name: "⚡ Potencia Obj. (W)",
+      type: "scatter", mode: "lines", line: {{ color: "#FFD700", width: 2.5 }},
+      text: cTexts, hovertemplate: "%{{text}}<extra></extra>", xaxis: "x", yaxis: "y"
+    }});
+    if (D.ftp_or_rcp > 40) {{
+      pacTraces.push({{
+        x: [D.dist_km[0], D.dist_km[N - 1]], y: [D.ftp_or_rcp, D.ftp_or_rcp],
+        name: `FTP (${{Math.round(D.ftp_or_rcp)}} W)`,
+        type: "scatter", mode: "lines", line: {{ color: "rgba(255,82,82,0.7)", width: 1.4, dash: "dash" }},
+        hoverinfo: "skip", xaxis: "x", yaxis: "y"
+      }});
+    }}
+    pacTraces.push({{
+      x: D.dist_km, y: D.speed_kmh, name: "🚀 Velocidad Est. (km/h)",
+      type: "scatter", mode: "lines", line: {{ color: "#00FF88", width: 2.2 }},
+      hovertemplate: "🚀 Velocidad: <b>%{{y:.1f}} km/h</b><extra></extra>", xaxis: "x", yaxis: "y2"
+    }});
+    buildColoredElevPolys("y3").forEach(tr => pacTraces.push(tr));
+    pacTraces.push({{
+      x: D.dist_km, y: D.ele_m, name: "⛰️ Altimetría (m)",
+      type: "scatter", mode: "lines", line: {{ color: "rgba(255,255,255,0.68)", width: 1.3 }},
+      hovertemplate: "Altitud: <b>%{{y:.0f}} m</b><extra></extra>", xaxis: "x", yaxis: "y3"
+    }});
+    pacLayout = {{
+      title: {{ text: "{pacing_title}", font: {{ color: "#FFFFFF", size: 12 }}, x: 0.01 }},
+      paper_bgcolor: "#0E121C", plot_bgcolor: "#0E121C", font: {{ color: "#E2E8F0", size: 10.5 }},
+      margin: {{ l: 52, r: 52, t: 42, b: 36 }},
+      legend: {{ orientation: "h", yanchor: "bottom", y: 1.01, xanchor: "right", x: 1, font: {{ size: 10 }} }},
+      hovermode: "x unified", dragmode: "zoom",
+      xaxis: {{ title: "Distancia (km)", domain: [0, 1], gridcolor: "rgba(255,255,255,0.06)", anchor: "y3" }},
+      yaxis: {{ title: "Potencia (W)", domain: [0.34, 1.0], gridcolor: "rgba(255,255,255,0.06)", color: "#FFD700" }},
+      yaxis2: {{ title: "Velocidad (km/h)", overlaying: "y", side: "right", showgrid: false, color: "#00FF88" }},
+      yaxis3: {{ title: "Altitud (m)", domain: [0.0, 0.28], range: [yFloor, elevMax + elevPad], gridcolor: "rgba(255,255,255,0.05)", color: "#94A3B8" }}
+    }};
+  }}
+
+  // ── 3. VELOCIDAD VS VIENTO RELATIVO (FILA 3 - CICLISMO) ──
+  const windTraces = [];
+  let windLayout = null;
+  if (windDiv) {{
+    const hwCols = D.headwind_kmh.map(v => v >= 2.0 ? "rgba(255,75,75,0.65)" : (v <= -2.0 ? "rgba(0,230,118,0.65)" : "rgba(56,189,248,0.55)"));
+    windTraces.push({{
+      x: D.dist_km, y: D.headwind_kmh, name: "🌬️ Viento Relativo (+Contra / −Favor, km/h)",
+      type: "bar", marker: {{ color: hwCols }},
+      hovertemplate: "🌬️ Viento rel: <b>%{{y:+.1f}} km/h</b><extra></extra>",
+      xaxis: "x", yaxis: "y2"
+    }});
+    windTraces.push({{
+      x: D.dist_km, y: D.speed_kmh, name: "🚀 Velocidad (km/h)",
+      type: "scatter", mode: "lines", line: {{ color: "#00FF88", width: 2.3 }},
+      hovertemplate: "🚀 Velocidad: <b>%{{y:.1f}} km/h</b><extra></extra>",
+      xaxis: "x", yaxis: "y"
+    }});
+    windLayout = {{
+      title: {{ text: "🌬️ Velocidad Estimada vs Viento Efectivo (+En Contra rojo / −A Favor verde) [Zoom Sincronizado]", font: {{ color: "#FFFFFF", size: 11.5 }}, x: 0.01 }},
+      paper_bgcolor: "#0E121C", plot_bgcolor: "#0E121C", font: {{ color: "#E2E8F0", size: 10.5 }},
+      margin: {{ l: 52, r: 52, t: 38, b: 36 }},
+      legend: {{ orientation: "h", yanchor: "bottom", y: 1.01, xanchor: "right", x: 1, font: {{ size: 10 }} }},
+      hovermode: "x unified", dragmode: "zoom", bargap: 0.05,
+      xaxis: {{ title: "Distancia (km)", gridcolor: "rgba(255,255,255,0.06)" }},
+      yaxis: {{ title: "Velocidad (km/h)", gridcolor: "rgba(255,255,255,0.06)", color: "#00FF88" }},
+      yaxis2: {{ title: "Viento (km/h)", overlaying: "y", side: "right", showgrid: false, zeroline: true, zerolinecolor: "rgba(255,255,255,0.22)", color: "#38BDF8" }}
+    }};
+  }}
+
+  // ── 4. MAPA GPS REAL (LEAFLET.JS) ──
+  const isSynthetic = Boolean(D.is_synthetic_gps);
+  let map = null, baseLayers = {{}}, activeBase = null, fullBounds = null;
+  let routeLayer = null, zoomHighlightLayer = null, windLayer = null, gelLayer = null;
+  let syncMarker = null, syncAdded = false;
+  let currentColorMode = "grade", showWind = true, showGels = true, currentZoomIdxs = null;
+
+  if (isSynthetic) {{
+    mapDiv.innerHTML = `<div style="height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:22px; text-align:center; background:radial-gradient(circle at center, rgba(0,238,255,0.08), #0B101A 75%);">
+      <div style="font-size:2rem; margin-bottom:8px;">📍</div>
+      <div style="color:#FFD700; font-weight:900; font-size:0.92rem; margin-bottom:6px;">Plan guardado sin trazado GPS real</div>
+      <div style="color:#CBD5E1; font-size:0.78rem; line-height:1.5; max-width:340px;">
+        Este plan antiguo se guardó sin coordenadas GPS. Puedes hacer zoom igual en las gráficas de altimetría y potencia para analizar cada tramo, o vincular el archivo <code>.GPX/.FIT</code> para activar el mapa de calles.
+      </div>
+    </div>`;
+    legendEl.style.display = "none";
+  }} else {{
+    map = L.map("map_{uid}", {{ zoomControl: true, attributionControl: true, preferCanvas: true }});
+    map.attributionControl.setPrefix("");
+    baseLayers = {{
+      osm: L.tileLayer("https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png", {{ maxZoom: 19, attribution: "© OpenStreetMap" }}),
+      voyager: L.tileLayer("https://{{s}}.basemaps.cartocdn.com/rastertiles/voyager/{{z}}/{{x}}/{{y}}{{r}}.png", {{ maxZoom: 19, attribution: "© CARTO / OSM" }}),
+      dark: L.tileLayer("https://{{s}}.basemaps.cartocdn.com/dark_all/{{z}}/{{x}}/{{y}}{{r}}.png", {{ maxZoom: 19, attribution: "© CARTO / OSM" }}),
+      sat: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{{z}}/{{y}}/{{x}}", {{ maxZoom: 18, attribution: "© Esri Satélite" }}),
+      topo: L.tileLayer("https://{{s}}.tile.opentopomap.org/{{z}}/{{x}}/{{y}}.png", {{ maxZoom: 17, attribution: "© OpenTopoMap" }})
+    }};
+    activeBase = baseLayers.osm.addTo(map);
+    const allLatLngs = D.lat.map((la, i) => [la, D.lon[i]]);
+    fullBounds = L.latLngBounds(allLatLngs);
+    map.fitBounds(fullBounds, {{ padding: [22, 22] }});
+    L.polyline(allLatLngs, {{ color: "#090D16", weight: 8, opacity: 0.72, lineJoin: "round", lineCap: "round", interactive: false }}).addTo(map);
+    routeLayer = L.layerGroup().addTo(map);
+    zoomHighlightLayer = L.layerGroup().addTo(map);
+    windLayer = L.layerGroup().addTo(map);
+    gelLayer = L.layerGroup().addTo(map);
+    syncMarker = L.circleMarker([D.lat[0], D.lon[0]], {{ radius: 8, color: "#FFFFFF", weight: 3, fillColor: "#00EEFF", fillOpacity: 1.0, interactive: false }});
+  }}
+
+  function showCursorAt(idx) {{
+    if (idx === undefined || idx < 0 || idx >= N) return;
+    Plotly.restyle(elevDiv, {{ x: [[D.dist_km[idx]]], y: [[D.ele_m[idx]]] }}, [elevCursorIdx]);
+    if (!map || !syncMarker) return;
+    syncMarker.setLatLng([D.lat[idx], D.lon[idx]]);
+    if (!syncAdded) {{ syncMarker.addTo(map); syncAdded = true; }}
+    const hud = isRun
+      ? `Km ${{D.dist_km[idx].toFixed(1)}} · ${{Math.round(D.ele_m[idx])}}m · ${{D.grade_pct[idx] >= 0 ? "+" : ""}}${{D.grade_pct[idx].toFixed(1)}}% · ${{fmtPace(D.pace_sec[idx])}}/km · ${{Math.round(D.power_w[idx])}}W`
+      : `Km ${{D.dist_km[idx].toFixed(1)}} · ${{Math.round(D.ele_m[idx])}}m · ${{D.grade_pct[idx] >= 0 ? "+" : ""}}${{D.grade_pct[idx].toFixed(1)}}% · ${{Math.round(D.power_w[idx])}}W · ${{D.speed_kmh[idx].toFixed(1)}} km/h`;
+    hudEl.textContent = hud;
+    hudEl.style.display = "block";
+  }}
+  function hideCursor() {{
+    if (map && syncAdded && syncMarker) {{ map.removeLayer(syncMarker); syncAdded = false; }}
+    Plotly.restyle(elevDiv, {{ x: [[null]], y: [[null]] }}, [elevCursorIdx]);
+    hudEl.style.display = "none";
+  }}
+
+  function updateLegend(mode) {{
+    if (isSynthetic) return;
+    if (mode === "wind") {{
+      legendEl.innerHTML = `<span><i class="lg-dot" style="background:#00E676"></i>A favor</span><span><i class="lg-dot" style="background:#38BDF8"></i>Cruzado</span><span><i class="lg-dot" style="background:#FF2E43"></i>En contra</span>`;
+    }} else if (mode === "power") {{
+      legendEl.innerHTML = `<span><i class="lg-dot" style="background:#6B4E00"></i>${{Math.round(pMin)}} W</span><span><i class="lg-dot" style="background:#FFB300"></i>${{Math.round((pMin+pMax)/2)}} W</span><span><i class="lg-dot" style="background:#FFF176"></i>${{Math.round(pMax)}} W</span>`;
+    }} else if (mode === "pace") {{
+      legendEl.innerHTML = `<span><i class="lg-dot" style="background:#00E676"></i>${{fmtPace(paceMin)}}/km</span><span><i class="lg-dot" style="background:#FFD600"></i>${{fmtPace((paceMin+paceMax)/2)}}/km</span><span><i class="lg-dot" style="background:#FF3B30"></i>${{fmtPace(paceMax)}}/km</span>`;
+    }} else {{
+      legendEl.innerHTML = `<span><i class="lg-dot" style="background:#00B0FF"></i>Desc</span><span><i class="lg-dot" style="background:#00E676"></i>Bajada</span><span><i class="lg-dot" style="background:#94A3B8"></i>Llano</span><span><i class="lg-dot" style="background:#FFD600"></i>Repecho</span><span><i class="lg-dot" style="background:#FF8A00"></i>Subida</span><span><i class="lg-dot" style="background:#FF2E43"></i>Fuerte</span>`;
+    }}
+  }}
+
+  function renderColoredRoute(mode, dimmed) {{
+    if (!routeLayer) return;
+    routeLayer.clearLayers();
+    const op = dimmed ? 0.30 : 0.96, wt = dimmed ? 4.5 : 5.2;
+    for (let i = 0; i < N - 1; i++) {{
+      const seg = L.polyline([[D.lat[i], D.lon[i]], [D.lat[i + 1], D.lon[i + 1]]], {{
+        color: segColor(i, mode), weight: wt, opacity: op, lineJoin: "round", lineCap: "round"
+      }});
+      seg.on("mouseover", () => showCursorAt(i));
+      seg.on("click", () => showCursorAt(i));
+      seg.bindTooltip(hoverTexts[i], {{ sticky: true, direction: "top", opacity: 0.95 }});
+      routeLayer.addLayer(seg);
+    }}
+    updateLegend(mode);
+  }}
+
+  if (map) {{
+    L.marker([D.lat[0], D.lon[0]], {{
+      icon: L.divIcon({{ className: "", html: `<div class="pin-lbl" style="border:1.5px solid #00FF88; color:#00FF88;">🟢 Salida</div>`, iconSize: [64, 20], iconAnchor: [32, 24] }})
+    }}).addTo(map);
+    L.marker([D.lat[N - 1], D.lon[N - 1]], {{
+      icon: L.divIcon({{ className: "", html: `<div class="pin-lbl" style="border:1.5px solid #FF5252; color:#FF8A80;">🏁 Meta</div>`, iconSize: [58, 20], iconAnchor: [29, -4] }})
+    }}).addTo(map);
+    map.on("mouseout", () => hideCursor());
+  }}
+
+  function renderWindArrows() {{
+    if (!windLayer) return;
+    windLayer.clearLayers();
+    if (!showWind || !D.wind_arrows || !D.wind_arrows.length) return;
+    for (const wa of D.wind_arrows) {{
+      const svg = `<div style="transform:rotate(${{wa.blow_to_deg}}deg); width:24px; height:24px; display:flex; align-items:center; justify-content:center; filter:drop-shadow(0 1px 2px rgba(0,0,0,0.85));">` +
+        `<svg width="22" height="22" viewBox="0 0 24 24"><path d="M12 2 L17 11 L13.5 11 L13.5 21 L10.5 21 L10.5 11 L7 11 Z" fill="${{wa.color}}" stroke="#0B101A" stroke-width="1.4"/></svg></div>`;
+      const mk = L.marker([wa.lat, wa.lon], {{ icon: L.divIcon({{ className: "", html: svg, iconSize: [24, 24], iconAnchor: [12, 12] }}) }});
+      mk.bindTooltip(`<b>🧭 Viento · Km ${{wa.km}}</b><br>Efectivo: <b>${{wa.wind_kmh}} km/h</b><br>Relativo: <b>${{wa.hw >= 0 ? "+" : ""}}${{wa.hw}} km/h</b> (${{wa.rel_lbl}})`, {{ direction: "top", opacity: 0.95 }});
+      windLayer.addLayer(mk);
+    }}
+  }}
+  function renderGelPins() {{
+    if (!gelLayer) return;
+    gelLayer.clearLayers();
+    if (!showGels || !D.gel_pins || !D.gel_pins.length) return;
+    for (const gp of D.gel_pins) {{
+      const mk = L.marker([gp.lat, gp.lon], {{
+        icon: L.divIcon({{ className: "", html: `<div class="pin-lbl" style="border:1.5px solid #FFAA00; color:#FFD166;">⚡G${{gp.num}}</div>`, iconSize: [42, 18], iconAnchor: [21, 9] }})
+      }});
+      mk.bindTooltip(`<b>⚡ Gel #${{gp.num}} (${{gp.cho_g}}g CHO)</b><br>Km ${{gp.km}} · Tiempo est: ${{gp.time_str}}`, {{ direction: "top", opacity: 0.95 }});
+      gelLayer.addLayer(mk);
+    }}
+  }}
+
+  renderColoredRoute(currentColorMode, false);
+  renderWindArrows();
+  renderGelPins();
+
+  // ── 5. MOTOR DE SINCRONIZACIÓN BIDIRECCIONAL ENTRE TODAS LAS GRÁFICAS + MAPA ──
+  const allPlots = windDiv ? [elevDiv, pacDiv, windDiv] : [elevDiv, pacDiv];
+  let isSyncing = false;
+
+  function updateMasterBarAndMap(x0, x1, isZoom) {{
+    let idxs = [];
+    for (let i = 0; i < N; i++) {{
+      if (D.dist_km[i] >= x0 - 0.001 && D.dist_km[i] <= x1 + 0.001) idxs.push(i);
+    }}
+    if (idxs.length === 0) {{
+      for (let i = 0; i < N; i++) idxs.push(i);
+      isZoom = false;
+    }}
+    const i0 = idxs[0], i1 = idxs[idxs.length - 1];
+    let distSum = 0, posSum = 0, negSum = 0, maxG = -999, eMin = 1e9, eMax = -1e9;
+    let timeSum = 0, workSum = 0, p4Sum = 0, hwWeighted = 0, gapSpdTime = 0;
+    for (const i of idxs) {{
+      const li = D.len_km[i] || 0;
+      const ti = D.time_s[i] || 0;
+      const pi = D.power_w[i] || 0;
+      distSum += li;
+      posSum += D.pos_m[i];
+      negSum += D.neg_m[i];
+      if (D.grade_pct[i] > maxG) maxG = D.grade_pct[i];
+      if (D.ele_m[i] < eMin) eMin = D.ele_m[i];
+      if (D.ele_m[i] > eMax) eMax = D.ele_m[i];
+      timeSum += ti;
+      workSum += pi * ti;
+      p4Sum += Math.pow(pi, 4) * ti;
+      hwWeighted += (D.headwind_kmh[i] || 0) * Math.max(0.01, li);
+      if (isRun && D.gap_min[i] > 0) {{
+        gapSpdTime += (1000.0 / (D.gap_min[i] * 60.0)) * ti;
+      }}
+    }}
+    if (!isZoom) {{
+      distSum = D.total_dist_km;
+      posSum = D.total_gain_m;
+      negSum = D.total_loss_m;
+      if (D.total_time_s > 0) timeSum = D.total_time_s;
+    }}
+    const avgG = distSum > 0.01 ? ((posSum - negSum) / (distSum * 1000.0)) * 100.0 : 0.0;
+    const avgV = timeSum > 0.5 ? (distSum / (timeSum / 3600.0)) : 0;
+    const avgP = timeSum > 0.5 ? (workSum / timeSum) : 0;
+    const npP = (!isZoom && D.total_np_w > 0) ? D.total_np_w : (timeSum > 0.5 ? Math.pow(p4Sum / timeSum, 0.25) : avgP);
+    const avgHw = distSum > 0.01 ? (hwWeighted / distSum) : 0;
+
+    if (isZoom) {{
+      barEl.classList.add("zoomed");
+      badgeEl.textContent = "🔍 TRAMO EN ZOOM · TODAS LAS GRÁFICAS";
+    }} else {{
+      barEl.classList.remove("zoomed");
+      badgeEl.textContent = "🗺️ CIRCUITO COMPLETO · SYNC";
+    }}
+
+    document.getElementById("m_range_{uid}").textContent = `Km ${{D.dist_km[i0].toFixed(1)}} → Km ${{D.dist_km[i1].toFixed(1)}}`;
+    document.getElementById("m_dist_{uid}").textContent = `${{distSum.toFixed(2)}} km`;
+    document.getElementById("m_time_{uid}").textContent = fmtHMS(timeSum);
+    document.getElementById("m_pos_{uid}").textContent = `+${{Math.round(posSum)}} m`;
+    document.getElementById("m_neg_{uid}").textContent = `−${{Math.round(negSum)}} m`;
+    document.getElementById("m_grd_{uid}").textContent = `${{avgG >= 0 ? "+" : ""}}${{avgG.toFixed(1)}}% / +${{Math.max(0, maxG).toFixed(1)}}%`;
+    document.getElementById("m_ele_{uid}").textContent = `${{Math.round(eMin)}}–${{Math.round(eMax)}} m`;
+
+    if (isRun) {{
+      const avgPaceSec = distSum > 0.005 ? (timeSum / distSum) : 0;
+      const avgGapSec = gapSpdTime > 0 ? (1000.0 / (gapSpdTime / timeSum)) : avgPaceSec;
+      const pctRcp = D.ftp_or_rcp > 40 ? Math.round((avgP / D.ftp_or_rcp) * 100) : 0;
+      document.getElementById("m_vel_{uid}").textContent = `${{fmtPace(avgPaceSec)}}/km (${{avgV.toFixed(1)}} km/h)`;
+      document.getElementById("m_m4_{uid}").textContent = `${{fmtPace(avgGapSec)}} /km`;
+      document.getElementById("m_pwr_{uid}").textContent = pctRcp > 0 ? `${{Math.round(avgP)}} W · ${{pctRcp}}% rCP` : `${{Math.round(avgP)}} W`;
+    }} else {{
+      const pctFtp = D.ftp_or_rcp > 40 ? Math.round((npP / D.ftp_or_rcp) * 100) : 0;
+      const ifVal = D.ftp_or_rcp > 40 ? (npP / D.ftp_or_rcp) : 0;
+      document.getElementById("m_vel_{uid}").textContent = `${{avgV.toFixed(1)}} km/h`;
+      document.getElementById("m_m4_{uid}").textContent = `${{Math.round(avgP)}} W (NP ${{Math.round(npP)}} W)`;
+      document.getElementById("m_pwr_{uid}").textContent = pctFtp > 0 ? `${{pctFtp}}% FTP (IF ${{ifVal.toFixed(2)}})` : `${{Math.round(avgP)}} W`;
+    }}
+
+    const elWnd = document.getElementById("m_wnd_{uid}");
+    if (avgHw >= 2.0) {{
+      elWnd.style.color = "#FF5252"; elWnd.textContent = `+${{avgHw.toFixed(1)}} km/h contra`;
+    }} else if (avgHw <= -2.0) {{
+      elWnd.style.color = "#00E676"; elWnd.textContent = `${{avgHw.toFixed(1)}} km/h favor`;
+    }} else {{
+      elWnd.style.color = "#38BDF8"; elWnd.textContent = `${{avgHw >= 0 ? "+" : ""}}${{avgHw.toFixed(1)}} km/h neutro`;
+    }}
+
+    if (zoomHighlightLayer && map) {{
+      zoomHighlightLayer.clearLayers();
+      if (isZoom) {{
+        currentZoomIdxs = idxs;
+        renderColoredRoute(currentColorMode, true);
+        const hLatLngs = idxs.map(i => [D.lat[i], D.lon[i]]);
+        L.polyline(hLatLngs, {{ color: "#000000", weight: 9, opacity: 0.75, interactive: false }}).addTo(zoomHighlightLayer);
+        L.polyline(hLatLngs, {{ color: "#FFD700", weight: 5.5, opacity: 1.0, interactive: false }}).addTo(zoomHighlightLayer);
+        if (hLatLngs.length >= 2) {{
+          map.fitBounds(L.latLngBounds(hLatLngs), {{ padding: [30, 30], maxZoom: 16 }});
+        }}
+      }} else {{
+        currentZoomIdxs = null;
+        renderColoredRoute(currentColorMode, false);
+        map.fitBounds(fullBounds, {{ padding: [22, 22] }});
+      }}
+    }}
+  }}
+
+  function syncAllCharts(lo, hi, isZoom, sourceDiv) {{
+    if (isSyncing) return;
+    isSyncing = true;
+    updateMasterBarAndMap(lo, hi, isZoom);
+    const promises = [];
+    for (const target of allPlots) {{
+      if (target === sourceDiv) continue;
+      if (isZoom) {{
+        promises.push(Plotly.relayout(target, {{ "xaxis.range": [lo, hi] }}));
+      }} else {{
+        const rel = target === elevDiv
+          ? {{ "xaxis.autorange": true, "yaxis.range": [yFloor, elevMax + elevPad] }}
+          : {{ "xaxis.autorange": true }};
+        promises.push(Plotly.relayout(target, rel));
+      }}
+    }}
+    Promise.all(promises).finally(() => {{ setTimeout(() => {{ isSyncing = false; }}, 30); }});
+  }}
+
+  function bindPlotSync(plotEl, isElev) {{
+    plotEl.on("plotly_relayout", function(ed) {{
+      if (isSyncing || !ed) return;
+      if (ed["xaxis.autorange"]) {{
+        syncAllCharts(0, D.total_dist_km + 1, false, plotEl);
+        return;
+      }}
+      let x0 = ed["xaxis.range[0]"], x1 = ed["xaxis.range[1]"];
+      if (Array.isArray(ed["xaxis.range"])) {{ x0 = ed["xaxis.range"][0]; x1 = ed["xaxis.range"][1]; }}
+      if (x0 !== undefined && x1 !== undefined) {{
+        const lo = Math.min(x0, x1), hi = Math.max(x0, x1);
+        const isZ = (hi - lo) < (D.total_dist_km * 0.985);
+        syncAllCharts(lo, hi, isZ, plotEl);
+      }}
+    }});
+
+    plotEl.on("plotly_selected", function(ev) {{
+      if (isSyncing || !ev || !ev.range || !ev.range.x) return;
+      const lo = Math.min(ev.range.x[0], ev.range.x[1]);
+      const hi = Math.max(ev.range.x[0], ev.range.x[1]);
+      if ((hi - lo) > 0.05) {{
+        isSyncing = true;
+        updateMasterBarAndMap(lo, hi, true);
+        Promise.all(allPlots.map(p => Plotly.relayout(p, {{ "xaxis.range": [lo, hi] }})))
+          .finally(() => {{ setTimeout(() => {{ isSyncing = false; }}, 30); }});
+      }}
+    }});
+
+    plotEl.on("plotly_hover", function(ev) {{
+      if (!ev || !ev.points || !ev.points.length) return;
+      const pt = isElev ? (ev.points.find(p => p.curveNumber === elevMainTraceIdx) || ev.points[0]) : ev.points[0];
+      const kmVal = pt.x;
+      if (typeof kmVal === "number") {{
+        let bestI = pt.pointIndex;
+        if (bestI === undefined || bestI < 0 || bestI >= N || Math.abs(D.dist_km[bestI] - kmVal) > 0.4) {{
+          bestI = 0; let bestD = 1e9;
+          for (let k = 0; k < N; k++) {{ const dd = Math.abs(D.dist_km[k] - kmVal); if (dd < bestD) {{ bestD = dd; bestI = k; }} }}
+        }}
+        showCursorAt(bestI);
+      }}
+    }});
+    plotEl.on("plotly_unhover", () => hideCursor());
+  }}
+
+  // Eventos Toolbar Mapa
+  document.querySelectorAll("#cmode_grp_{uid} .pill[data-cmode]").forEach(btn => {{
+    btn.addEventListener("click", () => {{
+      document.querySelectorAll("#cmode_grp_{uid} .pill[data-cmode]").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      currentColorMode = btn.getAttribute("data-cmode");
+      renderColoredRoute(currentColorMode, currentZoomIdxs !== null);
+    }});
+  }});
+  const btnWind = document.getElementById("btn_wind_{uid}");
+  if (btnWind) btnWind.addEventListener("click", () => {{ showWind = !showWind; btnWind.classList.toggle("active", showWind); renderWindArrows(); }});
+  const btnGels = document.getElementById("btn_gels_{uid}");
+  if (btnGels) btnGels.addEventListener("click", () => {{ showGels = !showGels; btnGels.classList.toggle("active", showGels); renderGelPins(); }});
+  document.querySelectorAll("#bmap_grp_{uid} .pill[data-bmap]").forEach(btn => {{
+    btn.addEventListener("click", () => {{
+      if (!map) return;
+      document.querySelectorAll("#bmap_grp_{uid} .pill[data-bmap]").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      const key = btn.getAttribute("data-bmap");
+      if (baseLayers[key]) {{ map.removeLayer(activeBase); activeBase = baseLayers[key].addTo(map); }}
+    }});
+  }});
+
+  const cfg = {{ displaylogo: false, responsive: true, modeBarButtonsToRemove: ["lasso2d", "autoScale2d", "toggleSpikelines"] }};
+  const initPromises = [
+    Plotly.newPlot(elevDiv, elevTraces, elevLayout, cfg),
+    Plotly.newPlot(pacDiv, pacTraces, pacLayout, cfg)
+  ];
+  if (windDiv) initPromises.push(Plotly.newPlot(windDiv, windTraces, windLayout, cfg));
+
+  Promise.all(initPromises).then(() => {{
+    updateMasterBarAndMap(0, D.total_dist_km + 1, false);
+    if (map) setTimeout(() => map.invalidateSize(), 180);
+    bindPlotSync(elevDiv, true);
+    bindPlotSync(pacDiv, false);
+    if (windDiv) bindPlotSync(windDiv, false);
+
+    document.getElementById("reset_{uid}").addEventListener("click", () => {{
+      syncAllCharts(0, D.total_dist_km + 1, false, null);
+    }});
+  }});
+}})();
+</script>
+</body>
+</html>"""
+
+    components.html(html_doc, height=total_h, scrolling=False)

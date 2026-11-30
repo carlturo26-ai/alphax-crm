@@ -3125,7 +3125,7 @@ elif page == "Analíticas AlphaX":
                 session.close()
 
 elif page == "🏁 Estrategias de Carrera":
-    _RS_BUILD_TAG = "2.33"
+    _RS_BUILD_TAG = "2.34"
     try:
         import importlib
         if st.session_state.get("_rs_loaded_build") != _RS_BUILD_TAG:

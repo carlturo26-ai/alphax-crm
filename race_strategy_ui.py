@@ -23,6 +23,7 @@ from weather_service import colombia_today, deg_to_compass, fetch_race_weather
 from interactive_course_charts import (
     render_interactive_pacing_zoom_widget,
     render_synced_elevation_planimetry_widget,
+    render_unified_race_telemetry_widget,
 )
 from fit_export_ui import render_garmin_fit_export_panel
 from cda_estimator import (
@@ -1956,27 +1957,18 @@ def render_saved_scenarios_library(
         _sav_w_deg = float(_ctx_sav.get("wind_deg", sel_cfg.get("wind_deg") or 45.0))
         _sav_w_kmh = float(_ctx_sav.get("wind_kmh", sel_cfg.get("wind_kmh") or 8.0))
 
-        st.markdown("#### 🗺️ Mapa GPS Real, Planimetría y Altimetría Sincronizada")
-        render_synced_elevation_planimetry_widget(
+        st.markdown(
+            "#### 🗺️ Mapa GPS Real, Altimetría y Plan de Pacing Sincronizados (Zoom Único en Todas las Gráficas)"
+        )
+        render_unified_race_telemetry_widget(
             route_data=_rd_sav,
-            height=545 if is_athlete_portal else 590,
             sim=_sav_sim,
             sport=_sav_sport,
+            ftp_or_rcp=_sav_thr,
             wind_from_deg=_sav_w_deg,
             wind_kmh=_sav_w_kmh,
-            ftp_or_rcp=_sav_thr,
-        )
-
-        st.markdown(
-            "#### 🔍 Altimetría + Potencia / Ritmo Objetivo por Segmento (Haz Zoom en cualquier Puerto o Tramo)"
-            if is_run_sel
-            else "#### 🔍 Altimetría + Potencia Objetivo por Segmento (Haz Zoom en cualquier Puerto o Tramo)"
-        )
-        render_interactive_pacing_zoom_widget(
-            _sav_sim,
-            sport=_sav_sport,
-            ftp_or_rcp=_sav_thr,
-            height=495 if is_athlete_portal else 530,
+            include_wind_chart=(not is_run_sel),
+            compact_mobile=bool(is_athlete_portal),
         )
 
     # ── ESTRATEGIA NUTRICIONAL E HIDRATACIÓN COMPLETA ────────────────
@@ -2319,7 +2311,7 @@ def render_race_strategy_page():
                     margin-bottom: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.45);">
             <div style="color:#00EEFF; font-size:1.45rem; font-weight:900; letter-spacing:0.4px;">
                 🏁 ALPHAX RACE SPLIT <span style="color:#FFFFFF; font-weight:400; font-size:1.05rem;">| Simulador de Ciclismo & Running (FIT / GPX / TCX)</span>
-                <span style="background:rgba(0,238,255,0.14); color:#00EEFF; font-size:0.68rem; font-weight:800; padding:2px 8px; border-radius:10px; margin-left:6px; vertical-align:middle;">v2.33</span>
+                <span style="background:rgba(0,238,255,0.14); color:#00EEFF; font-size:0.68rem; font-weight:800; padding:2px 8px; border-radius:10px; margin-left:6px; vertical-align:middle;">v2.34</span>
             </div>
             <div style="color:#94A3B8; font-size:0.84rem; margin-top:3px;">
                 Planifica carreras de <b>Ciclismo</b> (Potencia, CdA, viento) y <b>Running</b> (5K–42K por Ritmo/PB o Potencia Stryd, desnivel GAP y geles) sobre cualquier circuito GPX/FIT.
@@ -3161,21 +3153,18 @@ def render_race_strategy_page():
             """
         )
 
-        # Gráfica unificada: Altimetría + Mapa GPS Real de Calles (Desnivel / Viento / Potencia + Flechas de Viento + Satélite/Calles)
-        st.markdown("#### 🗺️ Mapa GPS Real del Circuito y Altimetría Sincronizada")
-        render_synced_elevation_planimetry_widget(
+        # Dashboard unificado: Mapa GPS Real + Altimetría + Potencia/Velocidad + Viento con Zoom 100% Sincronizado
+        st.markdown("#### 🗺️ Mapa GPS Real, Altimetría y Plan de Pacing Sincronizados (Zoom Único en Todas las Gráficas)")
+        render_unified_race_telemetry_widget(
             route_data=route_data,
-            height=595,
             sim=sim,
             sport="cycling",
+            ftp_or_rcp=ftp_w,
             wind_from_deg=wind_deg,
             wind_kmh=wind_kmh,
-            ftp_or_rcp=ftp_w,
+            include_wind_chart=True,
+            compact_mobile=False,
         )
-
-        # Gráfica principal interactiva: Plan de Pacing con Zoom en vivo (Distancia, Velocidad, Potencia, % FTP y +D/-D)
-        render_interactive_pacing_zoom_widget(sim, sport="cycling", ftp_or_rcp=ftp_w, height=535)
-        st.plotly_chart(_build_speed_wind_chart(sim["segments"]), use_container_width=True)
 
         # Fila de Desglose de Resistencias y Plan Nutricional
         col_vis1, col_vis2 = st.columns([1.1, 1])
