@@ -73,11 +73,12 @@ def _downsample_route_for_synced_widget(
     sport: str = "cycling",
     wind_from_deg: float = 0.0,
     wind_kmh: float = 0.0,
+    ftp_or_rcp: float = None,
     max_pts: int = 340,
 ) -> dict:
     """
-    Reduce segmentos manteniendo sumas EXACTAS de distancia, +D y -D por punto.
-    Si se entrega `sim`, enriquece cada punto con potencia, velocidad/ritmo,
+    Reduce segmentos manteniendo sumas EXACTAS de distancia, tiempo, trabajo (J), +D y -D por punto.
+    Si se entrega `sim`, enriquece cada punto con tiempo, potencia, velocidad/ritmo,
     viento relativo, dirección real del viento y puntos GPS de geles (Running).
     """
     segs = route_data.get("segments") or []
@@ -85,6 +86,21 @@ def _downsample_route_for_synced_widget(
         return {}
     sim_segs = (sim.get("segments") or []) if isinstance(sim, dict) else []
     has_sim = len(sim_segs) == len(segs) and len(sim_segs) > 0
+    sim_sum = (sim.get("summary") or {}) if isinstance(sim, dict) else {}
+
+    # Resolver FTP / rCP de referencia para mostrar % FTP o % rCP del tramo seleccionado
+    ref_thr = float(ftp_or_rcp) if (ftp_or_rcp and float(ftp_or_rcp) > 40.0) else 0.0
+    if ref_thr <= 0.0 and has_sim:
+        if sport == "running":
+            pct_r = float(sim_sum.get("pct_rcp") or 0.0)
+            ap_r = float(sim_sum.get("avg_power_w") or 0.0)
+            if pct_r > 15.0 and ap_r > 40.0:
+                ref_thr = ap_r / (pct_r / 100.0)
+        else:
+            if_c = float(sim_sum.get("intensity_factor") or 0.0)
+            np_c = float(sim_sum.get("norm_power_w") or 0.0)
+            if if_c > 0.2 and np_c > 40.0:
+                ref_thr = np_c / if_c
 
     n = len(segs)
     step = max(1, int(math.ceil(n / float(max_pts))))
@@ -100,6 +116,7 @@ def _downsample_route_for_synced_widget(
     colors = []
     rgbas = []
     labels = []
+    time_s = []
     power_w = []
     speed_kmh = []
     pace_sec = []
@@ -151,7 +168,8 @@ def _downsample_route_for_synced_widget(
             cw = sum(float(sc.get("crosswind_kmh", 0.0)) for sc in s_chunk) / len(s_chunk)
             lw_spd = float(s_mid.get("wind_kmh", wind_kmh))
             lw_deg = float(s_mid.get("wind_from_deg", s_mid.get("wind_deg", wind_from_deg)))
-            power_w.append(round(p_avg, 0))
+            time_s.append(round(t_sum, 2))
+            power_w.append(round(p_avg, 1))
             speed_kmh.append(round(v_kmh, 1))
             pace_sec.append(round(p_sec, 1))
             headwind_kmh.append(round(hw, 1))
@@ -216,10 +234,18 @@ def _downsample_route_for_synced_widget(
                 "cho_g": int(round(float(g.get("cho_g", 25)))),
             })
 
+    total_time_s = round(
+        float(sim_sum.get("total_time_s") or sim_sum.get("total_time_sec") or sum(time_s)),
+        1,
+    ) if has_sim else 0.0
+
     return {
         "route_name": str(route_data.get("route_name", "Circuito")),
         "sport": sport,
         "has_sim": has_sim,
+        "ftp_or_rcp": round(ref_thr, 1),
+        "total_time_s": total_time_s,
+        "total_np_w": round(float(sim_sum.get("norm_power_w") or 0.0), 1) if has_sim else 0.0,
         "is_synthetic_gps": bool(route_data.get("reconstructed_from_splits", False)),
         "total_dist_km": round(float(route_data.get("total_distance_km", sum(len_km))), 2),
         "total_gain_m": round(float(route_data.get("elevation_gain_m", sum(pos_m))), 0),
@@ -235,6 +261,7 @@ def _downsample_route_for_synced_widget(
         "colors": colors,
         "rgbas": rgbas,
         "labels": labels,
+        "time_s": time_s,
         "power_w": power_w,
         "speed_kmh": speed_kmh,
         "pace_sec": pace_sec,
@@ -247,18 +274,21 @@ def _downsample_route_for_synced_widget(
 
 def render_synced_elevation_planimetry_widget(
     route_data: dict,
-    height: int = 560,
+    height: int = 585,
     sim: dict = None,
     sport: str = "cycling",
     wind_from_deg: float = 0.0,
     wind_kmh: float = 0.0,
+    ftp_or_rcp: float = None,
 ):
     """
     Widget unificado de Altimetría + Mapa GPS Real de Calles (Leaflet.js + Plotly.js) sincronizados a 60 FPS:
       - Mapa real interactivo con calles, avenidas, intersecciones y selector instantáneo (Calles / Claro / Oscuro / Satélite / Topo).
       - Selector integrado "Colorear mapa por": Desnivel (Mapa de Calor), Viento Relativo, Potencia Objetivo (W) y Ritmo (/km en Running).
       - Flechas vectoriales de viento sobre las calles reales + pines GPS de Geles (en Running).
-      - Hover bidireccional sincronizado (Altimetría <-> Mapa GPS Real) y Zoom con cálculo en vivo (+D / −D) + auto-enfoque del mapa.
+      - Hover bidireccional sincronizado (Altimetría <-> Mapa GPS Real) y Zoom con cálculo en vivo:
+        Tiempo Objetivo, Velocidad / Ritmo medio, Potencia Objetivo (W y % FTP/rCP), Viento relativo,
+        Distancia, Desnivel (+D / −D), Pendiente Media/Máx y Altitud, acercando el mapa a esas calles.
     """
     payload = _downsample_route_for_synced_widget(
         route_data=route_data,
@@ -266,6 +296,7 @@ def render_synced_elevation_planimetry_widget(
         sport=sport,
         wind_from_deg=wind_from_deg,
         wind_kmh=wind_kmh,
+        ftp_or_rcp=ftp_or_rcp,
     )
     if not payload or not payload.get("dist_km"):
         return
@@ -292,7 +323,16 @@ def render_synced_elevation_planimetry_widget(
         extra_toggles.append(f'<button id="btn_gels_{uid}" class="pill active" title="Mostrar/ocultar pines GPS de geles">🥤 Geles</button>')
     extra_toggles_html = "".join(extra_toggles)
 
-    chart_h = max(340, int(height) - 165)
+    chart_h = max(335, int(height) - (195 if has_sim else 165))
+    sim_metrics_html = ""
+    if has_sim:
+        vel_lbl = "Ritmo Obj. / Vel." if sport == "running" else "Vel. Media"
+        pwr_lbl = "Potencia Stryd" if sport == "running" else "Potencia Obj."
+        sim_metrics_html = f"""
+      <div class="m"><span class="lbl">⏱️ Tiempo Obj.</span><span id="m_time_{uid}" class="val" style="color:#00EEFF;">—</span></div>
+      <div class="m"><span class="lbl">🚀 {vel_lbl}</span><span id="m_vel_{uid}" class="val" style="color:#00FF88;">—</span></div>
+      <div class="m"><span class="lbl">⚡ {pwr_lbl}</span><span id="m_pwr_{uid}" class="val" style="color:#FFD700;">—</span></div>
+      <div class="m"><span class="lbl">🌬️ Viento Tramo</span><span id="m_wnd_{uid}" class="val" style="color:#38BDF8;">—</span></div>"""
 
     html_doc = f"""<!DOCTYPE html>
 <html>
@@ -498,11 +538,10 @@ def render_synced_elevation_planimetry_widget(
     <span id="badge_{uid}" class="badge">🗺️ CIRCUITO COMPLETO</span>
     <div class="metrics">
       <div class="m"><span class="lbl">Tramo</span><span id="m_range_{uid}" class="val">—</span></div>
-      <div class="m"><span class="lbl">Distancia</span><span id="m_dist_{uid}" class="val" style="color:#00EEFF;">—</span></div>
-      <div class="m"><span class="lbl">Desnivel +</span><span id="m_pos_{uid}" class="val" style="color:#FF5252;">—</span></div>
-      <div class="m"><span class="lbl">Desnivel −</span><span id="m_neg_{uid}" class="val" style="color:#38BDF8;">—</span></div>
-      <div class="m"><span class="lbl">Pend. Media / Máx</span><span id="m_grd_{uid}" class="val" style="color:#FFD700;">—</span></div>
-      <div class="m"><span class="lbl">Altitud Mín–Máx</span><span id="m_ele_{uid}" class="val">—</span></div>
+      <div class="m"><span class="lbl">Distancia</span><span id="m_dist_{uid}" class="val" style="color:#00EEFF;">—</span></div>{sim_metrics_html}
+      <div class="m"><span class="lbl">Desnivel + / −</span><span id="m_posneg_{uid}" class="val"><span id="m_pos_{uid}" style="color:#FF5252;">—</span> <span style="color:#64748B;">/</span> <span id="m_neg_{uid}" style="color:#38BDF8;">—</span></span></div>
+      <div class="m"><span class="lbl">Pend. Med / Máx</span><span id="m_grd_{uid}" class="val" style="color:#FFAA00;">—</span></div>
+      <div class="m"><span class="lbl">Altitud</span><span id="m_ele_{uid}" class="val">—</span></div>
     </div>
     <button id="reset_{uid}" class="btn-reset" title="Restaurar vista completa">🔄 Ver circuito completo</button>
   </div>
@@ -534,7 +573,7 @@ def render_synced_elevation_planimetry_widget(
 
   <div class="hint">
     <span>💡 <b>GPS Real Sincronizado:</b> desliza sobre la altimetría para ver la calle exacta donde vas (o pasa el mouse sobre la ruta en el mapa).</span>
-    <span>🔍 <b>Zoom inteligente:</b> arrastra horizontalmente sobre la altimetría para medir cualquier puerto (+D / −D) y acercar el mapa a esas calles.</span>
+    <span>🔍 <b>Zoom inteligente:</b> arrastra sobre la altimetría para ver <b>tiempo objetivo, velocidad/ritmo, potencia (W), viento y +D/−D</b> de ese puerto y acercar el mapa.</span>
   </div>
 </div>
 
@@ -554,6 +593,15 @@ def render_synced_elevation_planimetry_widget(
     const m = Math.floor(s / 60);
     const r = s % 60;
     return `${{m}}:${{r < 10 ? "0" : ""}}${{r}}`;
+  }}
+
+  function fmtHMS(sec) {{
+    const t = Math.max(0, Math.round(sec));
+    const h = Math.floor(t / 3600);
+    const m = Math.floor((t % 3600) / 60);
+    const s = t % 60;
+    if (h > 0) return `${{h}}:${{m < 10 ? "0" : ""}}${{m}}:${{s < 10 ? "0" : ""}}${{s}}`;
+    return `${{m}}:${{s < 10 ? "0" : ""}}${{s}}`;
   }}
 
   function lerpColor(hexA, hexB, t) {{
@@ -915,6 +963,7 @@ def render_synced_elevation_planimetry_widget(
     }}
     const i0 = idxs[0], i1 = idxs[idxs.length - 1];
     let distSum = 0, posSum = 0, negSum = 0, maxG = -999, eMin = 1e9, eMax = -1e9;
+    let timeSum = 0, workSum = 0, hwWeighted = 0;
     for (const i of idxs) {{
       distSum += D.len_km[i];
       posSum += D.pos_m[i];
@@ -922,11 +971,18 @@ def render_synced_elevation_planimetry_widget(
       if (D.grade_pct[i] > maxG) maxG = D.grade_pct[i];
       if (D.ele_m[i] < eMin) eMin = D.ele_m[i];
       if (D.ele_m[i] > eMax) eMax = D.ele_m[i];
+      if (D.has_sim) {{
+        const ti = D.time_s[i] || 0;
+        timeSum += ti;
+        workSum += (D.power_w[i] || 0) * ti;
+        hwWeighted += (D.headwind_kmh[i] || 0) * (D.len_km[i] || 0.01);
+      }}
     }}
     if (!isZoom) {{
       distSum = D.total_dist_km;
       posSum = D.total_gain_m;
       negSum = D.total_loss_m;
+      if (D.has_sim && D.total_time_s > 0) timeSum = D.total_time_s;
     }}
     const avgG = distSum > 0.01 ? ((posSum - negSum) / (distSum * 1000.0)) * 100.0 : 0.0;
 
@@ -943,6 +999,39 @@ def render_synced_elevation_planimetry_widget(
     document.getElementById("m_neg_{uid}").textContent = `−${{Math.round(negSum)}} m`;
     document.getElementById("m_grd_{uid}").textContent = `${{avgG >= 0 ? "+" : ""}}${{avgG.toFixed(1)}}% / +${{Math.max(0, maxG).toFixed(1)}}%`;
     document.getElementById("m_ele_{uid}").textContent = `${{Math.round(eMin)}}–${{Math.round(eMax)}} m`;
+
+    if (D.has_sim) {{
+      const elTime = document.getElementById("m_time_{uid}");
+      const elVel = document.getElementById("m_vel_{uid}");
+      const elPwr = document.getElementById("m_pwr_{uid}");
+      const elWnd = document.getElementById("m_wnd_{uid}");
+      const avgV = timeSum > 0.5 ? (distSum / (timeSum / 3600.0)) : 0;
+      const avgP = timeSum > 0.5 ? (workSum / timeSum) : 0;
+      const pctThr = D.ftp_or_rcp > 40 ? Math.round((avgP / D.ftp_or_rcp) * 100) : 0;
+      const thrTag = D.sport === "running" ? "rCP" : "FTP";
+      const avgHw = distSum > 0.01 ? (hwWeighted / distSum) : 0;
+      if (elTime) elTime.textContent = fmtHMS(timeSum);
+      if (elVel) {{
+        elVel.textContent = D.sport === "running"
+          ? `${{fmtPace(3600.0 / Math.max(1.0, avgV))}}/km (${{avgV.toFixed(1)}} km/h)`
+          : `${{avgV.toFixed(1)}} km/h`;
+      }}
+      if (elPwr) {{
+        elPwr.textContent = pctThr > 0 ? `${{Math.round(avgP)}} W (${{pctThr}}% ${{thrTag}})` : `${{Math.round(avgP)}} W`;
+      }}
+      if (elWnd) {{
+        if (avgHw >= 2.0) {{
+          elWnd.style.color = "#FF5252";
+          elWnd.textContent = `+${{avgHw.toFixed(1)}} km/h contra`;
+        }} else if (avgHw <= -2.0) {{
+          elWnd.style.color = "#00E676";
+          elWnd.textContent = `${{avgHw.toFixed(1)}} km/h favor`;
+        }} else {{
+          elWnd.style.color = "#38BDF8";
+          elWnd.textContent = `${{avgHw >= 0 ? "+" : ""}}${{avgHw.toFixed(1)}} km/h neutro`;
+        }}
+      }}
+    }}
 
     if (zoomHighlightLayer && map) {{
       zoomHighlightLayer.clearLayers();
@@ -1037,6 +1126,15 @@ def render_synced_elevation_planimetry_widget(
         const lo = Math.min(x0, x1), hi = Math.max(x0, x1);
         const isZ = (hi - lo) < (D.total_dist_km * 0.985);
         updateSummary(lo, hi, isZ);
+      }}
+    }});
+
+    elevDiv.on("plotly_selected", function(ev) {{
+      if (!ev || !ev.range || !ev.range.x) return;
+      const lo = Math.min(ev.range.x[0], ev.range.x[1]);
+      const hi = Math.max(ev.range.x[0], ev.range.x[1]);
+      if ((hi - lo) > 0.05) {{
+        updateSummary(lo, hi, true);
       }}
     }});
 

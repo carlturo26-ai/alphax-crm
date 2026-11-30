@@ -1999,11 +1999,12 @@ def render_running_strategy_section(
     st.markdown("#### 🗺️ Mapa GPS Real del Circuito y Altimetría Sincronizada")
     render_synced_elevation_planimetry_widget(
         route_data=route_data,
-        height=565,
+        height=595,
         sim=sim,
         sport="running",
         wind_from_deg=wind_deg,
         wind_kmh=wind_kmh,
+        ftp_or_rcp=run_cp_w,
     )
 
     # ── GRÁFICA PRINCIPAL DE PACING INTERACTIVO CON ZOOM EN VIVO ──
