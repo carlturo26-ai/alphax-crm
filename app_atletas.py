@@ -1228,31 +1228,60 @@ else:
                             "Categoría": r.clinical_category
                         } for r in records])
                         
-                        fig = px.line(
-                            df_history, x="Fecha", y="Score (SDS)", markers=True,
-                            title="EVOLUCIÓN DE CALIDAD DEL SUEÑO",
-                            color_discrete_sequence=["#00EEFF"]
-                        )
-                        fig.update_layout(title=dict(x=0.5, xanchor='center', font=dict(size=16, color="#00EEFF", weight="bold")))
-                        fig.update_traces(
+                        fig = go.Figure()
+                        _sds_bands_a = [
+                            (-0.5, 4.5, "rgba(0, 230, 118, 0.20)", "Óptimo (0-4)", "#00FF88"),
+                            (4.5, 7.5, "rgba(0, 176, 255, 0.18)", "Leve (5-7)", "#00EEFF"),
+                            (7.5, 10.5, "rgba(255, 170, 0, 0.20)", "Moderado (8-10)", "#FFAA00"),
+                            (10.5, 17.5, "rgba(255, 51, 85, 0.22)", "Severo (11-17)", "#FF3355"),
+                        ]
+                        for _by0, _by1, _bfill, _blbl, _bcol in _sds_bands_a:
+                            fig.add_trace(go.Scatter(
+                                x=[0.0, 1.0, 1.0, 0.0, 0.0],
+                                y=[_by0, _by0, _by1, _by1, _by0],
+                                xaxis="x2",
+                                mode="none",
+                                fill="toself",
+                                fillcolor=_bfill,
+                                hoverinfo="skip",
+                                showlegend=False,
+                            ))
+                            fig.add_annotation(
+                                x=0.015,
+                                y=(_by0 + _by1) * 0.5,
+                                xref="paper",
+                                yref="y",
+                                text=f"<b>{_blbl}</b>",
+                                showarrow=False,
+                                xanchor="left",
+                                yanchor="middle",
+                                font=dict(color=_bcol, size=10),
+                                bgcolor="rgba(12, 16, 24, 0.72)",
+                                borderpad=2,
+                            )
+                        fig.add_trace(go.Scatter(
+                            x=df_history["Fecha"],
+                            y=df_history["Score (SDS)"],
+                            xaxis="x",
+                            mode="lines+markers",
                             line=dict(width=3.5, color="#00EEFF"),
-                            marker=dict(symbol="circle", size=10, line=dict(width=2, color="#FFFFFF"), color="#00EEFF")
-                        )
-                        fig.add_hrect(y0=-0.5, y1=4.5, fillcolor="rgba(0, 255, 136, 0.12)", line_width=0, annotation_text=" Óptimo (0-4)", annotation_font_color="#00FF88", annotation_position="inside left")
-                        fig.add_hrect(y0=4.5, y1=7.5, fillcolor="rgba(0, 150, 255, 0.12)", line_width=0, annotation_text=" Leve (5-7)", annotation_font_color="#00EEFF", annotation_position="inside left")
-                        fig.add_hrect(y0=7.5, y1=10.5, fillcolor="rgba(255, 170, 0, 0.12)", line_width=0, annotation_text=" Moderado (8-10)", annotation_font_color="#FFAA00", annotation_position="inside left")
-                        fig.add_hrect(y0=10.5, y1=17.5, fillcolor="rgba(255, 51, 85, 0.14)", line_width=0, annotation_text=" Severo (11-17)", annotation_font_color="#FF3355", annotation_position="inside left")
+                            marker=dict(symbol="circle", size=10, line=dict(width=2, color="#FFFFFF"), color="#00EEFF"),
+                            showlegend=False,
+                        ))
                         
                         fig.update_layout(
+                            title=dict(text="EVOLUCIÓN DE CALIDAD DEL SUEÑO", x=0.5, xanchor='center', font=dict(size=16, color="#00EEFF", weight="bold")),
                             paper_bgcolor="rgba(14, 18, 28, 0.95)", 
-                            plot_bgcolor="rgba(14, 18, 28, 0.95)", 
+                            plot_bgcolor="rgba(0,0,0,0)", 
                             font_color="#F0F4F8",
                             dragmode=False,
                             margin=dict(l=10, r=10, t=55, b=10),
                             yaxis=dict(range=[18, -1], title=dict(text="SCORE (SDS)", font=dict(color="#8E9BAE"), standoff=0), fixedrange=True, showgrid=True, gridcolor="rgba(255, 255, 255, 0.08)", tickfont=dict(color="#F0F4F8"), ticks=""),
-                            xaxis=dict(title=dict(text="FECHA", font=dict(color="#8E9BAE"), standoff=0), fixedrange=True, showgrid=False, tickfont=dict(color="#F0F4F8"), type="category", ticks="")
+                            xaxis=dict(title=dict(text="FECHA", font=dict(color="#8E9BAE"), standoff=0), fixedrange=True, showgrid=False, tickfont=dict(color="#F0F4F8"), type="category", ticks=""),
+                            xaxis2=dict(overlaying="x", range=[0.0, 1.0], visible=False, showgrid=False, zeroline=False, fixedrange=True),
+                            showlegend=False,
                         )
-                        st.plotly_chart(fig, use_container_width=True, config={'displayModeBar': False, 'staticPlot': True})
+                        st.plotly_chart(fig, use_container_width=True, theme=None, config={'displayModeBar': False, 'staticPlot': True})
                         
                         last_record = session.query(SleepRecord).filter(SleepRecord.member_id == member_id).order_by(SleepRecord.date.desc(), SleepRecord.id.desc()).first()
                         if last_record:
@@ -1523,6 +1552,7 @@ else:
                     ("glucose", "hba1c", "pcr_us"),
                 ]
 
+                from bloodwork_constants import build_bloodwork_marker_figure as _build_bw_fig_ath
                 for group in marker_groups:
                     cols = st.columns(len(group))
                     for col, key in zip(cols, group):
@@ -1535,52 +1565,13 @@ else:
                                 st.info(f"Sin datos de {r['name']}")
                                 continue
 
-                            fig = go.Figure()
-
-                            y_min = min(min(values_clean) * 0.85, r["low"] * 0.9)
-                            y_max = max(max(values_clean) * 1.1, r["high"] * 1.05)
-                            if y_min == y_max:
-                                y_min -= 1
-                                y_max += 1
-
-                            fig.add_hrect(y0=y_min, y1=r["low"], fillcolor="rgba(255, 75, 75, 0.12)", line_width=0,
-                                          annotation_text="BAJO", annotation_position="inside left", annotation_font=dict(color="#FF4B4B", size=10))
-                            fig.add_hrect(y0=r["opt_lo"], y1=r["opt_hi"], fillcolor="rgba(0, 255, 0, 0.08)", line_width=0,
-                                          annotation_text="ÓPTIMO", annotation_position="inside left", annotation_font=dict(color="#00FF00", size=10))
-                            fig.add_hrect(y0=r["high"], y1=y_max, fillcolor="rgba(255, 165, 0, 0.12)", line_width=0,
-                                          annotation_text="ALTO", annotation_position="inside left", annotation_font=dict(color="#FFD700", size=10))
-
-                            fig.add_trace(go.Scatter(
-                                x=dates_list,
-                                y=values,
-                                mode='lines+markers+text',
-                                name=r["name"],
-                                line=dict(color=r["color"], width=3),
-                                marker=dict(size=10, symbol='circle', line=dict(width=2, color="#121212"), color=r["color"]),
-                                text=[f"{v:.1f}" if v is not None else "" for v in values],
-                                textposition="top center",
-                                textfont=dict(color=r["color"], size=10, weight="bold"),
-                                connectgaps=True,
-                            ))
-
-                            fig.update_layout(
-                                title=dict(
-                                    text=f"{r['emoji']} {r['name']} ({r['unit']})",
-                                    x=0.5, xanchor='center',
-                                    font=dict(color=r["color"], size=12, weight="bold")
-                                ),
-                                paper_bgcolor="#121212",
-                                plot_bgcolor="#121212",
-                                font_color="#FFFFFF",
-                                dragmode=False,
-                                xaxis=dict(gridcolor="#333333", showgrid=False, tickfont=dict(color="#FFFFFF", size=9), type="category", fixedrange=True),
-                                yaxis=dict(gridcolor="#222222", showgrid=True, tickfont=dict(color="#FFFFFF", size=9), range=[y_min, y_max], fixedrange=True),
-                                margin=dict(l=10, r=10, t=50, b=10),
-                                showlegend=False,
-                                height=270,
+                            fig = _build_bw_fig_ath(r, key, dates_list, values)
+                            st.plotly_chart(
+                                fig,
+                                use_container_width=True,
+                                theme=None,
+                                config={'displayModeBar': False, 'staticPlot': True},
                             )
-
-                            st.plotly_chart(fig, use_container_width=True, config={'displayModeBar': False, 'staticPlot': True})
 
                 # Tabla de referencia completa para deportistas de resistencia (Hombres y Mujeres)
                 st.markdown("---")

@@ -812,3 +812,151 @@ def generate_endurance_reference_table_html(gender="Hombre") -> str:
     )
     return html
 
+
+def build_bloodwork_marker_figure(r: dict, key: str, dates_list: list, values: list):
+    """
+    Construye la gráfica Plotly de evolución de un biomarcador con bandas sombreadas
+    BAJO / ÓPTIMO / ALTO 100% visibles en cualquier versión de Plotly/Streamlit
+    (usa polígonos rellenos sobre eje x2 superpuesto de ancho completo + líneas guía punteadas,
+    evitando problemas de oclusión de add_hrect/plot_bgcolor con 1 o más fechas).
+    """
+    import plotly.graph_objects as go
+
+    values_clean = [float(v) for v in values if v is not None]
+    if not values_clean:
+        return None
+
+    low = float(r["low"])
+    opt_lo = float(r["opt_lo"])
+    opt_hi = float(r["opt_hi"])
+    high = float(r["high"])
+
+    if low <= 0.0:
+        y_min = 0.0
+    else:
+        y_min = min(min(values_clean) * 0.85, low * 0.88)
+    y_max = max(max(values_clean) * 1.15, high * 1.12)
+    if y_max <= y_min:
+        y_min -= 1.0
+        y_max += 1.0
+
+    fig = go.Figure()
+
+    def _add_band(y0: float, y1: float, fillcolor: str, border_color: str = None, label: str = None, label_color: str = "#FFFFFF"):
+        if y1 <= y0 + 1e-9:
+            return
+        fig.add_trace(go.Scatter(
+            x=[0.0, 1.0, 1.0, 0.0, 0.0],
+            y=[y0, y0, y1, y1, y0],
+            xaxis="x2",
+            mode="none",
+            fill="toself",
+            fillcolor=fillcolor,
+            hoverinfo="skip",
+            showlegend=False,
+        ))
+        if border_color:
+            for y_edge in (y0, y1):
+                if y_min < y_edge < y_max:
+                    fig.add_trace(go.Scatter(
+                        x=[0.0, 1.0],
+                        y=[y_edge, y_edge],
+                        xaxis="x2",
+                        mode="lines",
+                        line=dict(color=border_color, width=1, dash="dot"),
+                        hoverinfo="skip",
+                        showlegend=False,
+                    ))
+        if label:
+            fig.add_annotation(
+                x=0.02,
+                y=(y0 + y1) * 0.5,
+                xref="paper",
+                yref="y",
+                text=f"<b>{label}</b>",
+                showarrow=False,
+                xanchor="left",
+                yanchor="middle",
+                font=dict(color=label_color, size=9),
+                bgcolor="rgba(12, 16, 24, 0.72)",
+                borderpad=2,
+            )
+
+    # 1) Zona BAJO (rojo) — omitir en marcadores donde low == 0 (ej. PCR-us)
+    if low > y_min + 1e-6:
+        _add_band(y_min, low, "rgba(255, 75, 75, 0.22)", "rgba(255, 75, 75, 0.55)", "BAJO", "#FF5C5C")
+
+    # 2) Zona de transición inferior (entre low y opt_lo, si existe)
+    eff_opt_lo = 0.0 if (key == "pcr_us" and low <= 0.0) else opt_lo
+    if eff_opt_lo > max(y_min, low) + 1e-6:
+        _add_band(max(y_min, low), eff_opt_lo, "rgba(255, 215, 0, 0.08)")
+
+    # 3) Zona ÓPTIMO (verde esmeralda)
+    _add_band(eff_opt_lo, opt_hi, "rgba(0, 230, 118, 0.22)", "rgba(0, 255, 136, 0.55)", "ÓPTIMO", "#00FF88")
+
+    # 4) Zona de transición superior / límite (entre opt_hi y high, si existe)
+    if high > opt_hi + 1e-6:
+        _add_band(opt_hi, high, "rgba(255, 215, 0, 0.09)")
+
+    # 5) Zona ALTO (ámbar/naranja; en HDL alto es protector → cian)
+    if y_max > high + 1e-6:
+        if key == "hdl":
+            _add_band(high, y_max, "rgba(0, 238, 255, 0.18)", "rgba(0, 238, 255, 0.50)", "MUY ALTO", "#00EEFF")
+        else:
+            _add_band(high, y_max, "rgba(255, 165, 0, 0.22)", "rgba(255, 193, 7, 0.60)", "ALTO", "#FFD700")
+
+    # 6) Traza principal del deportista por encima de las bandas
+    fig.add_trace(go.Scatter(
+        x=dates_list,
+        y=values,
+        xaxis="x",
+        mode="lines+markers+text",
+        name=r["name"],
+        line=dict(color=r["color"], width=3),
+        marker=dict(size=10, symbol="circle", line=dict(width=2, color="#121212"), color=r["color"]),
+        text=[f"{v:.1f}" if v is not None else "" for v in values],
+        textposition="top center",
+        textfont=dict(color=r["color"], size=10, weight="bold"),
+        connectgaps=True,
+    ))
+
+    fig.update_layout(
+        title=dict(
+            text=f"{r['emoji']} {r['name']} ({r['unit']})",
+            x=0.5,
+            xanchor="center",
+            font=dict(color=r["color"], size=12, weight="bold"),
+        ),
+        paper_bgcolor="#121212",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font_color="#FFFFFF",
+        dragmode=False,
+        xaxis=dict(
+            gridcolor="#333333",
+            showgrid=False,
+            tickfont=dict(color="#FFFFFF", size=9),
+            type="category",
+            fixedrange=True,
+        ),
+        xaxis2=dict(
+            overlaying="x",
+            range=[0.0, 1.0],
+            visible=False,
+            showgrid=False,
+            zeroline=False,
+            fixedrange=True,
+        ),
+        yaxis=dict(
+            gridcolor="rgba(255, 255, 255, 0.08)",
+            showgrid=True,
+            tickfont=dict(color="#FFFFFF", size=9),
+            range=[y_min, y_max],
+            fixedrange=True,
+        ),
+        margin=dict(l=10, r=10, t=46, b=10),
+        showlegend=False,
+        height=270,
+    )
+    return fig
+
+
