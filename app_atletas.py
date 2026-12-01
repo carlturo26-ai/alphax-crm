@@ -1552,7 +1552,11 @@ else:
                     ("glucose", "hba1c", "pcr_us"),
                 ]
 
-                from bloodwork_constants import build_bloodwork_marker_figure as _build_bw_fig_ath
+                import importlib as _imp_bw_ath
+                import bloodwork_constants as _bw_mod_ath
+                if not hasattr(_bw_mod_ath, "build_bloodwork_marker_figure"):
+                    _bw_mod_ath = _imp_bw_ath.reload(_bw_mod_ath)
+                _build_bw_fig_ath = _bw_mod_ath.build_bloodwork_marker_figure
                 for group in marker_groups:
                     cols = st.columns(len(group))
                     for col, key in zip(cols, group):

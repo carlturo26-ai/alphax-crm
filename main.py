@@ -2329,7 +2329,11 @@ elif page == "Analíticas AlphaX":
                             ("glucose", "hba1c", "pcr_us"),
                         ]
 
-                        from bloodwork_constants import build_bloodwork_marker_figure as _build_bw_fig
+                        import importlib as _imp_bw
+                        import bloodwork_constants as _bw_mod
+                        if not hasattr(_bw_mod, "build_bloodwork_marker_figure"):
+                            _bw_mod = _imp_bw.reload(_bw_mod)
+                        _build_bw_fig = _bw_mod.build_bloodwork_marker_figure
                         for group in marker_groups:
                             cols = st.columns(len(group))
                             for col, key in zip(cols, group):
