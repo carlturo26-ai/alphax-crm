@@ -588,8 +588,12 @@ if page == "Dashboard":
     # --- RECORDATORIO: ÚLTIMOS 10 HEMOGRAMAS SUBIDOS POR DEPORTISTAS ---
     st.markdown("---")
     st.markdown("### 🔔 Recordatorio: Últimos 10 Hemogramas Subidos")
-    st.caption("Seguimiento en tiempo real de los exámenes de sangre y hemogramas que los atletas han cargado.")
-    
+    st.caption("Seguimiento en tiempo real de los exámenes de sangre y hemogramas que los atletas han cargado (con alertas clínicas en rojo).")
+
+    def _open_analytics_profile(athlete_target: str):
+        st.session_state["crm_nav_radio"] = "Analíticas AlphaX"
+        st.session_state["target_athlete_name"] = athlete_target
+
     try:
         recent_blood_recs = session.query(BloodworkRecord).order_by(
             BloodworkRecord.created_at.desc(), 
@@ -598,24 +602,25 @@ if page == "Dashboard":
         
         if recent_blood_recs:
             import html as _html_bw
+            import importlib as _imp_bw_d
+            import bloodwork_constants as _bw_c_dash
+            if not hasattr(_bw_c_dash, "get_clinical_alerts"):
+                _bw_c_dash = _imp_bw_d.reload(_bw_c_dash)
             from bloodwork_service import count_record_markers as _count_bw_dash
 
-            def _open_bw_profile(athlete_target: str):
-                st.session_state["crm_nav_radio"] = "Analíticas AlphaX"
-                st.session_state["target_athlete_name"] = athlete_target
-
-            # Encabezado de la lista interactiva con botón "Abrir Perfil" al lado de cada deportista
-            hc1, hc2, hc3, hc4, hc5 = st.columns([2.2, 1.35, 0.7, 2.65, 1.25])
+            # Encabezado de la lista interactiva con alertas en rojo y botón "Abrir Perfil"
+            hc1, hc2, hc3, hc4, hc5 = st.columns([2.0, 1.2, 2.35, 2.25, 1.15])
             hc1.markdown("**👤 Deportista**")
             hc2.markdown("**📅 Examen / Subida**")
-            hc3.markdown("**📊 Datos**")
-            hc4.markdown("**🧬 Marcadores Clave / Archivo**")
+            hc3.markdown("**🧬 Marcadores / Archivo**")
+            hc4.markdown("**🚨 Alertas Clínicas**")
             hc5.markdown("**🔎 Acción**")
             st.markdown("<hr style='margin:4px 0 8px 0; border-color:rgba(0,238,255,0.28);'>", unsafe_allow_html=True)
 
             for idx_bw, r in enumerate(recent_blood_recs):
                 m_name = r.member.name if r.member else "N/A"
                 m_grp = r.member.group if r.member else "N/A"
+                m_gender = getattr(r.member, "gender", None) or "Hombre"
                 f_exam = r.date.strftime("%d/%m/%Y") if r.date else "N/A"
                 f_upload = r.created_at.strftime("%d/%m/%Y") if r.created_at else f_exam
                 pdf_doc = r.pdf_filename if r.pdf_filename else "Formulario Web"
@@ -632,38 +637,65 @@ if page == "Dashboard":
                     markers_summary.append(f"Gluc: {r.glucose:.0f}")
                 markers_txt = " · ".join(markers_summary) if markers_summary else ("⚠️ Vacío" if bw_filled == 0 else "Registrado")
 
-                rc1, rc2, rc3, rc4, rc5 = st.columns([2.2, 1.35, 0.7, 2.65, 1.25], vertical_alignment="center")
+                # Evaluar alertas clínicas del hemograma
+                try:
+                    bw_alerts = _bw_c_dash.get_clinical_alerts(r, gender=m_gender) or []
+                except Exception:
+                    bw_alerts = []
+
+                rc1, rc2, rc3, rc4, rc5 = st.columns([2.0, 1.2, 2.35, 2.25, 1.15], vertical_alignment="center")
                 with rc1:
                     badge_new = " 🆕" if idx_bw == 0 else ""
                     st.markdown(
                         f"**{_html_bw.escape(str(m_name))}**{badge_new}<br>"
-                        f"<span style='color:#94A3B8; font-size:0.76rem;'>Grupo: {_html_bw.escape(str(m_grp))}</span>",
+                        f"<span style='color:#94A3B8 !important; font-size:0.75rem;'>Grupo: {_html_bw.escape(str(m_grp))} · {bw_filled}/16 datos</span>",
                         unsafe_allow_html=True,
                     )
                 with rc2:
                     st.markdown(
-                        f"<span style='color:#E2E8F0; font-size:0.84rem;'>{f_exam}</span><br>"
-                        f"<span style='color:#94A3B8; font-size:0.74rem;'>Subido: {f_upload}</span>",
+                        f"<span style='color:#E2E8F0 !important; font-size:0.83rem;'>{f_exam}</span><br>"
+                        f"<span style='color:#94A3B8 !important; font-size:0.73rem;'>Subido: {f_upload}</span>",
                         unsafe_allow_html=True,
                     )
                 with rc3:
+                    short_doc = (pdf_doc[:30] + "…") if len(pdf_doc) > 31 else pdf_doc
                     st.markdown(
-                        f"<span style='color:#00EEFF; font-weight:700; font-size:0.86rem;'>{bw_filled}/16</span>",
+                        f"<span style='color:#E2E8F0 !important; font-size:0.81rem;'>{_html_bw.escape(markers_txt)}</span><br>"
+                        f"<span style='color:#94A3B8 !important; font-size:0.72rem;'>📄 {_html_bw.escape(short_doc)}</span>",
                         unsafe_allow_html=True,
                     )
                 with rc4:
-                    short_doc = (pdf_doc[:32] + "…") if len(pdf_doc) > 33 else pdf_doc
-                    st.markdown(
-                        f"<span style='color:#E2E8F0; font-size:0.82rem;'>{_html_bw.escape(markers_txt)}</span><br>"
-                        f"<span style='color:#94A3B8; font-size:0.73rem;'>📄 {_html_bw.escape(short_doc)}</span>",
-                        unsafe_allow_html=True,
-                    )
+                    if bw_alerts:
+                        shown_titles = [str(a[1]) for a in bw_alerts[:2]]
+                        extra_n = len(bw_alerts) - len(shown_titles)
+                        extra_txt = f" (+{extra_n} más)" if extra_n > 0 else ""
+                        alerts_joined = " · ".join(_html_bw.escape(t) for t in shown_titles) + extra_txt
+                        st.markdown(
+                            f"<div style='background:rgba(255,75,75,0.16); border:1px solid #FF4B4B; border-radius:8px; "
+                            f"padding:5px 8px; line-height:1.3;'>"
+                            f"<span style='color:#FF4B4B !important; font-weight:800; font-size:0.78rem;'>"
+                            f"🚨 {len(bw_alerts)} Alerta{'s' if len(bw_alerts) > 1 else ''}: {alerts_joined}"
+                            f"</span></div>",
+                            unsafe_allow_html=True,
+                        )
+                    elif bw_filled == 0:
+                        st.markdown(
+                            "<span style='color:#FFA500 !important; font-size:0.78rem; font-weight:700;'>⚠️ Sin valores extraídos</span>",
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        st.markdown(
+                            "<span style='background:rgba(0,255,136,0.12); border:1px solid rgba(0,255,136,0.45); "
+                            "border-radius:999px; padding:3px 9px; color:#00FF88 !important; font-weight:700; font-size:0.76rem;'>"
+                            "✅ Sin alertas</span>",
+                            unsafe_allow_html=True,
+                        )
                 with rc5:
                     if m_name != "N/A":
                         st.button(
                             "🔍 Abrir Perfil",
                             key=f"btn_dash_bw_open_{r.id}_{idx_bw}",
-                            on_click=_open_bw_profile,
+                            on_click=_open_analytics_profile,
                             args=(m_name,),
                             use_container_width=True,
                         )
@@ -676,6 +708,141 @@ if page == "Dashboard":
     except Exception as e_bw_dash:
         session.rollback()
         st.caption(f"Nota: No se pudieron cargar los últimos hemogramas ({e_bw_dash})")
+
+    # --- RECORDATORIO: ÚLTIMOS 10 ATLETAS EN CUESTIONARIO DEL SUEÑO (ASSQ) ---
+    st.markdown("---")
+    st.markdown("### 😴 Recordatorio: Últimos 10 Atletas — Cuestionario del Sueño (ASSQ)")
+    st.caption("Nivel de descanso más reciente de los últimos 10 atletas que completaron el cuestionario y alertas activas de sueño.")
+
+    try:
+        import html as _html_slp
+        recent_sleep_raw = (
+            session.query(SleepRecord)
+            .join(Member)
+            .order_by(SleepRecord.date.desc(), SleepRecord.id.desc())
+            .limit(100)
+            .all()
+        )
+        # Mantener el cuestionario más reciente de cada uno de los últimos 10 atletas únicos
+        recent_sleep_athletes = []
+        seen_sleep_mids = set()
+        for sr in recent_sleep_raw:
+            if sr.member_id and sr.member_id not in seen_sleep_mids:
+                seen_sleep_mids.add(sr.member_id)
+                recent_sleep_athletes.append(sr)
+                if len(recent_sleep_athletes) >= 10:
+                    break
+
+        if recent_sleep_athletes:
+            sh1, sh2, sh3, sh4, sh5 = st.columns([2.0, 1.15, 1.55, 2.9, 1.15])
+            sh1.markdown("**👤 Deportista**")
+            sh2.markdown("**📅 Fecha / SDS**")
+            sh3.markdown("**🎯 Nivel de Sueño**")
+            sh4.markdown("**🚨 Estado / Alerta de Sueño**")
+            sh5.markdown("**🔎 Acción**")
+            st.markdown("<hr style='margin:4px 0 8px 0; border-color:rgba(0,238,255,0.28);'>", unsafe_allow_html=True)
+
+            for idx_sl, sr in enumerate(recent_sleep_athletes):
+                s_name = sr.member.name if sr.member else "N/A"
+                s_grp = sr.member.group if sr.member else "N/A"
+                s_date = sr.date.strftime("%d/%m/%Y") if sr.date else "N/A"
+                s_score = int(sr.sds_score) if sr.sds_score is not None else 0
+                s_cat = str(sr.clinical_category or "").strip()
+
+                if s_score >= 11:
+                    lvl_txt = s_cat or "Severo"
+                    lvl_col = "#FF4B4B"
+                    lvl_bg = "rgba(255,75,75,0.18)"
+                    lvl_icon = "🔴"
+                    has_sleep_alert = True
+                    alert_msg = "🚨 ALERTA CRÍTICA: Sueño severo — revisar fatiga y carga"
+                elif s_score >= 8:
+                    lvl_txt = s_cat or "Moderado"
+                    lvl_col = "#FFA500"
+                    lvl_bg = "rgba(255,165,0,0.18)"
+                    lvl_icon = "🟠"
+                    has_sleep_alert = True
+                    alert_msg = "⚠️ ALERTA DE SUEÑO: Alteración moderada — vigilar recuperación"
+                elif s_score >= 5:
+                    lvl_txt = s_cat or "Leve"
+                    lvl_col = "#33C1FF"
+                    lvl_bg = "rgba(51,193,255,0.16)"
+                    lvl_icon = "🔵"
+                    has_sleep_alert = False
+                    alert_msg = "Seguimiento leve · Sin alerta crítica"
+                else:
+                    lvl_txt = s_cat or "Óptimo"
+                    lvl_col = "#00FF88"
+                    lvl_bg = "rgba(0,255,136,0.14)"
+                    lvl_icon = "🟢"
+                    has_sleep_alert = False
+                    alert_msg = "✅ Sin alerta · Buena recuperación"
+
+                det_parts = []
+                if getattr(sr, "raw_hours", None):
+                    det_parts.append(f"⏱️ {sr.raw_hours}")
+                if getattr(sr, "raw_quality", None):
+                    det_parts.append(f"Calidad: {sr.raw_quality}")
+                det_sub = " · ".join(det_parts)
+
+                sc1, sc2, sc3, sc4, sc5 = st.columns([2.0, 1.15, 1.55, 2.9, 1.15], vertical_alignment="center")
+                with sc1:
+                    badge_s_new = " 🆕" if idx_sl == 0 else ""
+                    st.markdown(
+                        f"**{_html_slp.escape(str(s_name))}**{badge_s_new}<br>"
+                        f"<span style='color:#94A3B8 !important; font-size:0.75rem;'>Grupo: {_html_slp.escape(str(s_grp))}</span>",
+                        unsafe_allow_html=True,
+                    )
+                with sc2:
+                    st.markdown(
+                        f"<span style='color:#E2E8F0 !important; font-size:0.83rem;'>{s_date}</span><br>"
+                        f"<span style='color:#00EEFF !important; font-weight:800; font-size:0.80rem;'>SDS: {s_score}/17</span>",
+                        unsafe_allow_html=True,
+                    )
+                with sc3:
+                    st.markdown(
+                        f"<span style='background:{lvl_bg}; border:1px solid {lvl_col}; border-radius:999px; "
+                        f"padding:3px 10px; color:{lvl_col} !important; font-weight:800; font-size:0.78rem; "
+                        f"display:inline-block;'>{lvl_icon} {_html_slp.escape(lvl_txt)}</span>",
+                        unsafe_allow_html=True,
+                    )
+                with sc4:
+                    if has_sleep_alert:
+                        st.markdown(
+                            f"<div style='background:rgba(255,75,75,0.16); border:1px solid #FF4B4B; border-radius:8px; "
+                            f"padding:5px 8px; line-height:1.3;'>"
+                            f"<span style='color:#FF4B4B !important; font-weight:800; font-size:0.78rem;'>"
+                            f"{_html_slp.escape(alert_msg)}</span>"
+                            + (f"<br><span style='color:#FCA5A5 !important; font-size:0.72rem;'>{_html_slp.escape(det_sub)}</span>" if det_sub else "")
+                            + "</div>",
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        ok_col = "#00FF88" if s_score <= 4 else "#33C1FF"
+                        st.markdown(
+                            f"<span style='color:{ok_col} !important; font-weight:700; font-size:0.80rem;'>"
+                            f"{_html_slp.escape(alert_msg)}</span>"
+                            + (f"<br><span style='color:#94A3B8 !important; font-size:0.72rem;'>{_html_slp.escape(det_sub)}</span>" if det_sub else ""),
+                            unsafe_allow_html=True,
+                        )
+                with sc5:
+                    if s_name != "N/A":
+                        st.button(
+                            "🔍 Abrir Perfil",
+                            key=f"btn_dash_slp_open_{sr.id}_{idx_sl}",
+                            on_click=_open_analytics_profile,
+                            args=(s_name,),
+                            use_container_width=True,
+                        )
+                    else:
+                        st.caption("—")
+                if idx_sl < len(recent_sleep_athletes) - 1:
+                    st.markdown("<hr style='margin:4px 0 6px 0; border-color:rgba(255,255,255,0.08);'>", unsafe_allow_html=True)
+        else:
+            st.info("ℹ️ Aún no hay cuestionarios de sueño registrados por los atletas.")
+    except Exception as e_slp_dash:
+        session.rollback()
+        st.caption(f"Nota: No se pudieron cargar los últimos cuestionarios de sueño ({e_slp_dash})")
     
     # --- GRÁFICOS Y ANÁLISIS ---
     # 1. Preparar Datos Mensuales con Lógica Estratégica
