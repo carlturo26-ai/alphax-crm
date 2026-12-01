@@ -597,22 +597,23 @@ if page == "Dashboard":
         ).limit(10).all()
         
         if recent_blood_recs:
-            first_rec = recent_blood_recs[0]
-            first_name = first_rec.member.name if first_rec.member else "Deportista"
-            first_date = first_rec.created_at.strftime("%d/%m/%Y") if first_rec.created_at else (first_rec.date.strftime("%d/%m/%Y") if first_rec.date else "Reciente")
-            first_file = first_rec.pdf_filename or "Formulario / Portal"
-            col_b_info, col_b_btn = st.columns([3, 1.3])
-            with col_b_info:
-                st.info(f"📢 **Último hemograma cargado:** **{first_name}** ({first_date}) · Archivo: `{first_file}`")
-            with col_b_btn:
-                if st.button(f"🔍 Abrir Perfil de {first_name}", key="btn_open_latest_bw", use_container_width=True):
-                    st.session_state["crm_nav_radio"] = "Analíticas AlphaX"
-                    st.session_state["target_athlete_name"] = first_name
-                    st.rerun()
-            
+            import html as _html_bw
             from bloodwork_service import count_record_markers as _count_bw_dash
-            table_data = []
-            for r in recent_blood_recs:
+
+            def _open_bw_profile(athlete_target: str):
+                st.session_state["crm_nav_radio"] = "Analíticas AlphaX"
+                st.session_state["target_athlete_name"] = athlete_target
+
+            # Encabezado de la lista interactiva con botón "Abrir Perfil" al lado de cada deportista
+            hc1, hc2, hc3, hc4, hc5 = st.columns([2.2, 1.35, 0.7, 2.65, 1.25])
+            hc1.markdown("**👤 Deportista**")
+            hc2.markdown("**📅 Examen / Subida**")
+            hc3.markdown("**📊 Datos**")
+            hc4.markdown("**🧬 Marcadores Clave / Archivo**")
+            hc5.markdown("**🔎 Acción**")
+            st.markdown("<hr style='margin:4px 0 8px 0; border-color:rgba(0,238,255,0.28);'>", unsafe_allow_html=True)
+
+            for idx_bw, r in enumerate(recent_blood_recs):
                 m_name = r.member.name if r.member else "N/A"
                 m_grp = r.member.group if r.member else "N/A"
                 f_exam = r.date.strftime("%d/%m/%Y") if r.date else "N/A"
@@ -620,67 +621,56 @@ if page == "Dashboard":
                 pdf_doc = r.pdf_filename if r.pdf_filename else "Formulario Web"
                 bw_filled = _count_bw_dash(r)
 
-                # Markers highlights
                 markers_summary = []
                 if r.hemoglobin:
                     markers_summary.append(f"Hb: {r.hemoglobin} g/dL")
                 if r.ferritin:
-                    markers_summary.append(f"Ferritina: {r.ferritin:.0f} ng/mL")
+                    markers_summary.append(f"Ferritina: {r.ferritin:.0f}")
                 if r.hematocrit:
                     markers_summary.append(f"Hto: {r.hematocrit}%")
                 if r.glucose:
-                    markers_summary.append(f"Gluc: {r.glucose:.0f} mg/dL")
+                    markers_summary.append(f"Gluc: {r.glucose:.0f}")
+                markers_txt = " · ".join(markers_summary) if markers_summary else ("⚠️ Vacío" if bw_filled == 0 else "Registrado")
 
-                table_data.append({
-                    "Deportista": m_name,
-                    "Grupo": m_grp,
-                    "Fecha Examen": f_exam,
-                    "Fecha Subida": f_upload,
-                    "Datos": f"{bw_filled}/16",
-                    "Archivo / Origen": pdf_doc,
-                    "Marcadores Clave": " · ".join(markers_summary) if markers_summary else ("⚠️ Vacío" if bw_filled == 0 else "Registrado")
-                })
-
-            df_recent_blood = pd.DataFrame(table_data)
-            st.dataframe(
-                df_recent_blood,
-                use_container_width=True,
-                hide_index=True,
-                column_config={
-                    "Deportista": st.column_config.TextColumn("Deportista", width="medium"),
-                    "Grupo": st.column_config.TextColumn("Grupo", width="small"),
-                    "Fecha Examen": st.column_config.TextColumn("Fecha Examen", width="small"),
-                    "Fecha Subida": st.column_config.TextColumn("Fecha Subida", width="small"),
-                    "Datos": st.column_config.TextColumn("Datos", width="small"),
-                    "Archivo / Origen": st.column_config.TextColumn("Archivo / Origen", width="medium"),
-                    "Marcadores Clave": st.column_config.TextColumn("Marcadores Clave", width="large")
-                }
-            )
-
-            # Botones de acceso rápido para abrir el perfil completo con 1 solo clic
-            st.markdown("##### ⚡ Haz clic en un deportista para abrir su ficha integral (Hemograma, Lactato y Sueño):")
-            unique_recent = []
-            for r in recent_blood_recs:
-                if r.member and r.member.name and r.member.name not in unique_recent:
-                    unique_recent.append(r.member.name)
-            
-            chunk_size = min(len(unique_recent), 5)
-            if chunk_size > 0:
-                cols_ath1 = st.columns(chunk_size)
-                for idx, ath_n in enumerate(unique_recent[:chunk_size]):
-                    if cols_ath1[idx].button(f"👤 {ath_n}", key=f"btn_dash_ath_{idx}", use_container_width=True):
-                        st.session_state["crm_nav_radio"] = "Analíticas AlphaX"
-                        st.session_state["target_athlete_name"] = ath_n
-                        st.rerun()
-                        
-            if len(unique_recent) > 5:
-                rem_size = len(unique_recent) - 5
-                cols_ath2 = st.columns(rem_size)
-                for jdx, ath_n in enumerate(unique_recent[5:10]):
-                    if cols_ath2[jdx].button(f"👤 {ath_n}", key=f"btn_dash_ath_2_{jdx}", use_container_width=True):
-                        st.session_state["crm_nav_radio"] = "Analíticas AlphaX"
-                        st.session_state["target_athlete_name"] = ath_n
-                        st.rerun()
+                rc1, rc2, rc3, rc4, rc5 = st.columns([2.2, 1.35, 0.7, 2.65, 1.25], vertical_alignment="center")
+                with rc1:
+                    badge_new = " 🆕" if idx_bw == 0 else ""
+                    st.markdown(
+                        f"**{_html_bw.escape(str(m_name))}**{badge_new}<br>"
+                        f"<span style='color:#94A3B8; font-size:0.76rem;'>Grupo: {_html_bw.escape(str(m_grp))}</span>",
+                        unsafe_allow_html=True,
+                    )
+                with rc2:
+                    st.markdown(
+                        f"<span style='color:#E2E8F0; font-size:0.84rem;'>{f_exam}</span><br>"
+                        f"<span style='color:#94A3B8; font-size:0.74rem;'>Subido: {f_upload}</span>",
+                        unsafe_allow_html=True,
+                    )
+                with rc3:
+                    st.markdown(
+                        f"<span style='color:#00EEFF; font-weight:700; font-size:0.86rem;'>{bw_filled}/16</span>",
+                        unsafe_allow_html=True,
+                    )
+                with rc4:
+                    short_doc = (pdf_doc[:32] + "…") if len(pdf_doc) > 33 else pdf_doc
+                    st.markdown(
+                        f"<span style='color:#E2E8F0; font-size:0.82rem;'>{_html_bw.escape(markers_txt)}</span><br>"
+                        f"<span style='color:#94A3B8; font-size:0.73rem;'>📄 {_html_bw.escape(short_doc)}</span>",
+                        unsafe_allow_html=True,
+                    )
+                with rc5:
+                    if m_name != "N/A":
+                        st.button(
+                            "🔍 Abrir Perfil",
+                            key=f"btn_dash_bw_open_{r.id}_{idx_bw}",
+                            on_click=_open_bw_profile,
+                            args=(m_name,),
+                            use_container_width=True,
+                        )
+                    else:
+                        st.caption("—")
+                if idx_bw < len(recent_blood_recs) - 1:
+                    st.markdown("<hr style='margin:4px 0 6px 0; border-color:rgba(255,255,255,0.08);'>", unsafe_allow_html=True)
         else:
             st.info("ℹ️ Aún no hay registros de hemogramas cargados por los atletas.")
     except Exception as e_bw_dash:
