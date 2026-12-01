@@ -1178,9 +1178,10 @@ else:
 
     # ── PESTAÑAS PRINCIPALES DEL PORTAL DE ATLETA ──────────────────────
     prof_tab_lbl = "👤 Mi Perfil ⚠️" if (member_id and not prof_status.get("is_complete")) else "👤 Mi Perfil"
-    tab_wolfy, tab_race, tab_prof, tab_bw, tab_lac, tab_sleep = st.tabs([
+    tab_wolfy, tab_race, tab_icu, tab_prof, tab_bw, tab_lac, tab_sleep = st.tabs([
         "🐺 Wolfy AI Coach",
         "🏁 Planes de Carrera",
+        "⌚ Salud y Zonas (Garmin)",
         prof_tab_lbl,
         "🩸 Hemogramas",
         "🧪 Pruebas de Lactato",
@@ -1199,6 +1200,27 @@ else:
     with tab_race:
         import race_strategy_ui
         race_strategy_ui.render_athlete_race_plans_tab(member_id, atleta)
+
+    # ══════════════════════════════════════════════════════════════════
+    #  PESTAÑA 3: SALUD, CARGA PMC, mFTP Y ZONAS (GARMIN / INTERVALS.ICU)
+    # ══════════════════════════════════════════════════════════════════
+    with tab_icu:
+        try:
+            import importlib as _imp_icu_p
+            import intervals_ui as _icu_ui_p
+            if not hasattr(_icu_ui_p, "render_athlete_intervals_tab"):
+                _icu_ui_p = _imp_icu_p.reload(_icu_ui_p)
+            if member_id:
+                _icu_ui_p.render_athlete_intervals_tab(
+                    member_id=member_id,
+                    athlete_name=atleta,
+                    is_admin=False,
+                    key_prefix=f"ath_icu_{member_id}",
+                )
+            else:
+                st.info("Tu cuenta aún no tiene un perfil de deportista vinculado.")
+        except Exception as e_icu_p:
+            st.warning(f"No se pudo cargar tu panel de Garmin / Intervals.icu: {e_icu_p}")
 
     # ══════════════════════════════════════════════════════════════════
     #  PESTAÑA 3: MI PERFIL COMPLETO (DATOS PARA WOLFY Y CLUB ALPHAX)

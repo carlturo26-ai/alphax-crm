@@ -930,6 +930,15 @@ def build_athlete_context(member_id: int) -> dict:
     except Exception as e:
         ctx["error"] = str(e)
 
+    # 4. Telemetría Garmin / Intervals.icu (Salud, Carga PMC, mFTP, Curva de Potencia y Zonas)
+    try:
+        import intervals_service as _icu_w
+        icu_data = _icu_w.load_member_intervals_data(member_id, days=30)
+        if icu_data.get("linked") and (icu_data.get("wellness") or icu_data.get("snapshot")):
+            ctx["intervals"] = icu_data
+    except Exception:
+        pass
+
     # ── CÁLCULOS DERIVADOS DE PRECISIÓN ──────────────────────────────
     prof = ctx["profile"]
     eff_weight = prof.get("weight_kg") or (ctx["lactate"].get("weight") if ctx["lactate"] else None)
@@ -1124,6 +1133,53 @@ def build_athlete_context(member_id: int) -> dict:
                 )
     else:
         lines.append("\n=== PRUEBAS DE LACTATO ===\nAún no registra pruebas de lactato en el CRM.")
+
+    # Telemetría Garmin / Intervals.icu (Salud, Carga PMC, mFTP, Curva de Potencia y Zonas)
+    icu = ctx.get("intervals")
+    if icu:
+        ev_i = icu.get("eval") or {}
+        lat_i = ev_i.get("latest") or {}
+        base_i = ev_i.get("baselines") or {}
+        snap_i = icu.get("snapshot") or {}
+        al_i = ev_i.get("alerts") or []
+        lines.append("\n=== TELEMETRÍA GARMIN / INTERVALS.ICU (SALUD, CARGA PMC, mFTP Y ZONAS) ===")
+        if any(lat_i.get(k) is not None for k in ("ctl", "atl", "tsb")):
+            lines.append(
+                f"  * Carga PMC ({lat_i.get('load_date') or 'reciente'}): "
+                f"CTL (Fitness)={lat_i.get('ctl') if lat_i.get('ctl') is not None else '—'} | "
+                f"ATL (Fatiga)={lat_i.get('atl') if lat_i.get('atl') is not None else '—'} | "
+                f"TSB (Forma)={lat_i.get('tsb') if lat_i.get('tsb') is not None else '—'} | "
+                f"Ramp Rate={lat_i.get('ramp_rate') if lat_i.get('ramp_rate') is not None else '—'}"
+            )
+        if any(lat_i.get(k) is not None for k in ("hrv", "rhr", "sleep_secs", "sleep_score")):
+            lines.append(
+                f"  * Recuperación Garmin: HRV={lat_i.get('hrv') or '—'} ms (base 28d: {base_i.get('hrv_28d') or '—'}) | "
+                f"RHR={lat_i.get('rhr') or '—'} lpm (base 28d: {base_i.get('rhr_28d') or '—'}) | "
+                f"Sueño={lat_i.get('sleep_str') or '—'} (Score {lat_i.get('sleep_score') if lat_i.get('sleep_score') is not None else '—'}/100)"
+            )
+        if snap_i:
+            mftp_s = snap_i.get("ride_mftp") or snap_i.get("ride_eftp") or snap_i.get("ride_ftp")
+            if mftp_s or snap_i.get("ride_lthr") or snap_i.get("ride_w_prime"):
+                wp_kj = f"{snap_i['ride_w_prime']/1000.0:.1f} kJ" if snap_i.get("ride_w_prime") else "—"
+                lines.append(
+                    f"  * Fisiología Ciclismo (Intervals.icu): mFTP/eFTP={mftp_s or '—'} W | FTP={snap_i.get('ride_ftp') or '—'} W | "
+                    f"W'={wp_kj} | Pmax={snap_i.get('ride_pmax') or '—'} W | LTHR={snap_i.get('ride_lthr') or '—'} lpm | FC máx={snap_i.get('ride_max_hr') or '—'} lpm"
+                )
+            ride_pz = (snap_i.get("power_zones") or {}).get("ride") or []
+            if ride_pz:
+                pz_txt = " · ".join(f"{z['Zona']}: {z['Rango (W)']}" for z in ride_pz[:7])
+                lines.append(f"  * Zonas de Potencia: {pz_txt}")
+            ride_hz = (snap_i.get("hr_zones") or {}).get("ride") or (snap_i.get("hr_zones") or {}).get("run") or []
+            if ride_hz:
+                hz_txt = " · ".join(f"{z['Zona']}: {z['Rango (lpm)']}" for z in ride_hz[:7])
+                lines.append(f"  * Zonas de FC: {hz_txt}")
+            ride_curves = snap_i.get("power_curves_ride") or {}
+            first_c = next(iter(ride_curves.values()), None)
+            if first_c and first_c.get("benchmarks"):
+                bm_txt = " · ".join(f"{b['Duración']}={b['Vatios (W)']}W" for b in first_c["benchmarks"])
+                lines.append(f"  * Curva de Potencia (MMP): {bm_txt}")
+        if al_i:
+            lines.append("  * [ALERTAS GARMIN/INTERVALS ACTIVAS]: " + " | ".join(a["title"] for a in al_i))
 
     # Historial de sueño ASSQ
     if ctx["sleep"]:

@@ -98,6 +98,8 @@ class Member(Base):
     run_cp_w = Column(Float, nullable=True)           # Potencia Crítica en Running (Stryd / Garmin, W)
     run_re = Column(Float, nullable=True)             # Running Effectiveness Stryd (RE = v / (W/kg), ej. 0.94)
     birthday_email_last_year = Column(Integer, nullable=True)  # Último año en que se envió correo de cumpleaños
+    intervals_id = Column(String, nullable=True, index=True)   # Athlete ID en Intervals.icu (ej. "i248201")
+    intervals_api_key = Column(String, nullable=True)          # Opcional: API Key personal del atleta (si difiere del Coach)
 
     transactions = relationship("Transaction", back_populates="member")
 
@@ -282,6 +284,119 @@ class RaceStrategyScenario(Base):
 
     member = relationship("Member")
 
+
+class IntervalsWellness(Base):
+    """Historial diario de salud y carga sincronizado desde Garmin / Intervals.icu."""
+    __tablename__ = "intervals_wellness"
+
+    id = Column(Integer, primary_key=True, index=True)
+    member_id = Column(Integer, ForeignKey("members.id"), nullable=False, index=True)
+    intervals_id = Column(String, nullable=True, index=True)
+    date = Column(Date, nullable=False, index=True)
+
+    ctl = Column(Float, nullable=True)           # Fitness / Carga crónica
+    atl = Column(Float, nullable=True)           # Fatigue / Carga aguda
+    tsb = Column(Float, nullable=True)           # Form = CTL - ATL
+    ramp_rate = Column(Float, nullable=True)     # Tasa semanal de subida CTL
+
+    hrv = Column(Float, nullable=True)           # HRV RMSSD nocturna (ms)
+    hrv_sdnn = Column(Float, nullable=True)      # HRV SDNN (ms)
+    resting_hr = Column(Integer, nullable=True)  # FC en reposo (lpm)
+
+    sleep_secs = Column(Integer, nullable=True)  # Duración de sueño en segundos
+    sleep_score = Column(Integer, nullable=True) # Puntaje de sueño (0-100)
+    sleep_quality = Column(Integer, nullable=True)
+    readiness = Column(Integer, nullable=True)
+
+    weight_kg = Column(Float, nullable=True)
+    stress = Column(Integer, nullable=True)
+    fatigue = Column(Integer, nullable=True)
+    soreness = Column(Integer, nullable=True)
+    mood = Column(Integer, nullable=True)
+    spo2 = Column(Float, nullable=True)
+    vo2max = Column(Float, nullable=True)
+    steps = Column(Integer, nullable=True)
+
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+    member = relationship("Member")
+
+
+class IntervalsAthleteSnapshot(Base):
+    """Perfil fisiológico sincronizado de Intervals.icu: mFTP, eFTP, W', Pmax, LTHR, curvas MMP y zonas."""
+    __tablename__ = "intervals_athlete_snapshots"
+
+    id = Column(Integer, primary_key=True, index=True)
+    member_id = Column(Integer, ForeignKey("members.id"), nullable=False, unique=True, index=True)
+    intervals_id = Column(String, nullable=True, index=True)
+    intervals_name = Column(String, nullable=True)
+
+    # Ciclismo
+    ride_ftp = Column(Float, nullable=True)
+    ride_eftp = Column(Float, nullable=True)
+    ride_mftp = Column(Float, nullable=True)
+    ride_w_prime = Column(Float, nullable=True)   # Julios (J)
+    ride_pmax = Column(Float, nullable=True)      # Vatios (W)
+    ride_lthr = Column(Integer, nullable=True)    # Umbral FC ciclismo (lpm)
+    ride_max_hr = Column(Integer, nullable=True)  # FC máx ciclismo (lpm)
+    ride_weight_kg = Column(Float, nullable=True)
+
+    # Running
+    run_ftp = Column(Float, nullable=True)
+    run_eftp = Column(Float, nullable=True)
+    run_mftp = Column(Float, nullable=True)
+    run_lthr = Column(Integer, nullable=True)
+    run_max_hr = Column(Integer, nullable=True)
+    run_threshold_pace_ms = Column(Float, nullable=True)
+
+    # Zonas y Curvas (JSON)
+    power_zones_json = Column(Text, nullable=True)
+    hr_zones_json = Column(Text, nullable=True)
+    power_curve_json = Column(Text, nullable=True)
+    run_power_curve_json = Column(Text, nullable=True)
+
+    synced_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+    member = relationship("Member")
+
+
+_intervals_schema_ready = False
+
+def ensure_intervals_schema():
+    """Garantiza que las tablas y columnas de Intervals.icu existan incluso tras hot-reload en Streamlit Cloud."""
+    global _intervals_schema_ready
+    if _intervals_schema_ready:
+        return
+    from sqlalchemy import text
+    is_sqlite = "sqlite" in str(engine.url)
+    try:
+        Base.metadata.create_all(
+            bind=engine,
+            tables=[IntervalsWellness.__table__, IntervalsAthleteSnapshot.__table__],
+            checkfirst=True,
+        )
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            if is_sqlite:
+                cols = {str(r[1]).lower() for r in conn.execute(text("PRAGMA table_info(members);")).fetchall()}
+                for col_n, col_t in (("intervals_id", "VARCHAR"), ("intervals_api_key", "VARCHAR")):
+                    if col_n not in cols:
+                        conn.execute(text(f"ALTER TABLE members ADD COLUMN {col_n} {col_t};"))
+            else:
+                try:
+                    conn.execute(text("SET lock_timeout = '3s';"))
+                except Exception:
+                    pass
+                for col_n, col_t in (("intervals_id", "VARCHAR"), ("intervals_api_key", "VARCHAR")):
+                    try:
+                        conn.execute(text(f"ALTER TABLE members ADD COLUMN IF NOT EXISTS {col_n} {col_t};"))
+                    except Exception:
+                        pass
+                try:
+                    conn.execute(text("RESET lock_timeout;"))
+                except Exception:
+                    pass
+        _intervals_schema_ready = True
+    except Exception:
+        pass
+
 def get_club_setting(key: str, default: str = "") -> str:
     """Obtiene una configuración global del club desde la base de datos central."""
     try:
@@ -357,6 +472,8 @@ def init_db():
             ("run_cp_w", "FLOAT"),
             ("run_re", "FLOAT"),
             ("birthday_email_last_year", "INTEGER"),
+            ("intervals_id", "VARCHAR"),
+            ("intervals_api_key", "VARCHAR"),
         ],
         "bloodwork_records": [
             ("ck", "FLOAT"),

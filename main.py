@@ -8,7 +8,7 @@ import streamlit as st
 # su propio título ("AlphaX Atletas"), ícono ("⚡") y layout centrado en móvil.
 if st.query_params.get("app") == "atletas":
     import sys
-    for _m in ("security_utils", "wolfy_bot", "birthday_service", "password_reset_service", "interactive_course_charts", "race_strategy_engine", "running_strategy_engine", "running_strategy_ui", "race_strategy_ui", "app_atletas"):
+    for _m in ("security_utils", "intervals_service", "intervals_ui", "wolfy_bot", "birthday_service", "password_reset_service", "interactive_course_charts", "race_strategy_engine", "running_strategy_engine", "running_strategy_ui", "race_strategy_ui", "app_atletas"):
         if _m in sys.modules:
             del sys.modules[_m]
     import app_atletas
@@ -62,7 +62,7 @@ try:
     if ath_payload and not admin_ok_cookie and not st.session_state.get("password_correct"):
         st.query_params["app"] = "atletas"
         import sys
-        for _m in ("security_utils", "wolfy_bot", "birthday_service", "password_reset_service", "interactive_course_charts", "race_strategy_engine", "running_strategy_engine", "running_strategy_ui", "race_strategy_ui", "app_atletas"):
+        for _m in ("security_utils", "intervals_service", "intervals_ui", "wolfy_bot", "birthday_service", "password_reset_service", "interactive_course_charts", "race_strategy_engine", "running_strategy_engine", "running_strategy_ui", "race_strategy_ui", "app_atletas"):
             if _m in sys.modules:
                 del sys.modules[_m]
         import app_atletas
@@ -843,6 +843,16 @@ if page == "Dashboard":
     except Exception as e_slp_dash:
         session.rollback()
         st.caption(f"Nota: No se pudieron cargar los últimos cuestionarios de sueño ({e_slp_dash})")
+
+    # --- MONITOREO GARMIN / INTERVALS.ICU (SALUD, CARGA Y ALERTAS EN ROJO) ---
+    try:
+        import importlib as _imp_icu_d
+        import intervals_ui as _icu_ui_dash
+        if not hasattr(_icu_ui_dash, "render_dashboard_intervals_section"):
+            _icu_ui_dash = _imp_icu_d.reload(_icu_ui_dash)
+        _icu_ui_dash.render_dashboard_intervals_section(_open_analytics_profile)
+    except Exception as e_icu_dash:
+        st.caption(f"Nota: No se pudo cargar monitoreo Garmin/Intervals ({e_icu_dash})")
     
     # --- GRÁFICOS Y ANÁLISIS ---
     # 1. Preparar Datos Mensuales con Lógica Estratégica
@@ -1821,178 +1831,18 @@ elif page == "Configuración":
     st.header("⚙️ Configuración")
     st.write("Versión 2.35 - AlphaX CRM (Estrategias de Carrera, Wolfy AI, Cierre Anual e Intervals.icu)")
 
-    # ── PANEL DE CONEXIÓN INTERVALS.ICU (COACH · GARMIN SALUD Y CARGA) ──
+    # ── PANEL DE CONEXIÓN INTERVALS.ICU (COACH · GARMIN SALUD, CARGA, mFTP Y ZONAS) ──
     st.markdown("---")
-    st.subheader("🔗 Conexión Intervals.icu (Garmin · Sueño, HRV, RHR, CTL, ATL y TSB)")
+    st.subheader("🔗 Conexión Intervals.icu (Garmin · Sueño, HRV, RHR, CTL/ATL/TSB, mFTP y Zonas)")
     try:
-        import importlib as _imp_icu
-        import intervals_service as _icu_svc
-        if not hasattr(_icu_svc, "audit_coached_athletes_wellness"):
-            _icu_svc = _imp_icu.reload(_icu_svc)
-
-        icu_cfg = _icu_svc.get_intervals_config()
-        icu_pill = "🟢 **API Key de Coach Guardada**" if icu_cfg["is_configured"] else "🟡 **Pendiente de ingresar API Key de Coach**"
-        st.caption(
-            f"Estado actual: {icu_pill}. En Intervals.icu entra a **Ajustes → Configuración de desarrollador (Developer Settings)** "
-            "para copiar tu **API Key** (y opcionalmente tu ID de atleta; si dejas `0`, usa automáticamente tu cuenta Coach)."
-        )
-
-        with st.form("alphax_intervals_config_form"):
-            ic1, ic2 = st.columns([1.0, 2.0])
-            with ic1:
-                in_icu_id = st.text_input(
-                    "🆔 Athlete ID Coach (o `0`):",
-                    value=icu_cfg["coach_id"],
-                    placeholder="0 o i12345",
-                    help="Deja `0` para usar la cuenta dueña de la API Key, o escribe tu ID (ej. i12345).",
-                )
-            with ic2:
-                in_icu_key = st.text_input(
-                    "🔑 API Key de Intervals.icu (Coach):",
-                    value="",
-                    type="password",
-                    placeholder="Dejar vacío para conservar la guardada" if icu_cfg["is_configured"] else "Pega aquí tu API Key de Intervals.icu",
-                )
-            if st.form_submit_button("💾 Guardar Credenciales Intervals.icu", type="primary", use_container_width=True):
-                if _icu_svc.save_intervals_config(in_icu_id, in_icu_key):
-                    st.success("✅ Credenciales de Intervals.icu guardadas de forma segura en la base de datos.")
-                    st.rerun()
-                else:
-                    st.error("No se pudieron guardar las credenciales.")
-
-        if icu_cfg["is_configured"]:
-            ct_b1, ct_b2, ct_b3 = st.columns([1.4, 1.5, 0.9])
-            with ct_b1:
-                run_discover = st.button(
-                    "🧪 1. Probar Conexión y Listar Atletas",
-                    use_container_width=True,
-                    key="btn_icu_test_conn",
-                )
-            with ct_b2:
-                run_audit_all = st.button(
-                    "🔍 2. Auditar Salud + Carga de TODOS",
-                    use_container_width=True,
-                    key="btn_icu_audit_all",
-                )
-            with ct_b3:
-                if st.button("🗑️ Borrar Key", use_container_width=True, key="btn_icu_clear_key"):
-                    _icu_svc.clear_intervals_api_key()
-                    st.session_state.pop("icu_coached_athletes", None)
-                    st.session_state.pop("icu_audit_rows", None)
-                    st.warning("API Key eliminada.")
-                    st.rerun()
-
-            if run_discover:
-                with st.spinner("Conectando con Intervals.icu..."):
-                    prof_res = _icu_svc.fetch_coach_profile(icu_cfg["api_key"], icu_cfg["coach_id"])
-                    if prof_res["ok"]:
-                        p_info = prof_res["profile"]
-                        st.session_state["icu_coach_profile"] = p_info
-                        st.success(f"✅ Conectado como **{p_info['name']}** (ID: `{p_info['id']}` · {p_info['email'] or 'sin correo'})")
-                        list_res = _icu_svc.fetch_coached_athletes(icu_cfg["api_key"], p_info["id"])
-                        st.session_state["icu_coached_athletes"] = list_res["athletes"]
-                        if list_res["athletes"]:
-                            st.info(
-                                f"👥 Se encontraron **{len(list_res['athletes'])} atleta(s)** vinculados en tu cuenta Coach "
-                                f"(endpoint: `{list_res['endpoint']}`)."
-                            )
-                        else:
-                            st.warning(
-                                "Conexión exitosa, pero no se listaron sub-atletas desde los endpoints de coach. "
-                                + (" · ".join(list_res["errors"]) if list_res["errors"] else "")
-                            )
-                    else:
-                        st.error(f"❌ No se pudo conectar: {prof_res['error']}")
-
-            if run_audit_all:
-                with st.spinner("Consultando CTL, ATL, TSB, HRV, RHR y Sueño de tus atletas en Intervals.icu..."):
-                    athletes_to_check = st.session_state.get("icu_coached_athletes")
-                    if not athletes_to_check:
-                        prof_res = _icu_svc.fetch_coach_profile(icu_cfg["api_key"], icu_cfg["coach_id"])
-                        cid_use = prof_res["profile"]["id"] if prof_res["ok"] else icu_cfg["coach_id"]
-                        list_res = _icu_svc.fetch_coached_athletes(icu_cfg["api_key"], cid_use)
-                        athletes_to_check = list_res["athletes"]
-                        st.session_state["icu_coached_athletes"] = athletes_to_check
-                    if athletes_to_check:
-                        audit_rows = _icu_svc.audit_coached_athletes_wellness(
-                            api_key=icu_cfg["api_key"],
-                            athletes=athletes_to_check,
-                            days=10,
-                            max_athletes=30,
-                        )
-                        st.session_state["icu_audit_rows"] = audit_rows
-                    else:
-                        st.warning("Primero pulsa **Probar Conexión y Listar Atletas** (no se encontraron atletas en tu cuenta).")
-
-            # Mostrar tabla de auditoría si ya se ejecutó
-            audit_rows_cached = st.session_state.get("icu_audit_rows")
-            if audit_rows_cached:
-                n_full = sum(1 for r in audit_rows_cached if "Salud + Carga OK" in str(r["Estado API Coach"]))
-                n_load = sum(1 for r in audit_rows_cached if "Solo Carga" in str(r["Estado API Coach"]))
-                n_403 = sum(1 for r in audit_rows_cached if "403" in str(r["Estado API Coach"]))
-                st.markdown(
-                    f"**📊 Resultado de Auditoría con tu sola API Key de Coach ({len(audit_rows_cached)} atletas):** "
-                    f"🟢 **{n_full}** con Salud + Carga completos · "
-                    f"🟡 **{n_load}** solo Carga (CTL/ATL/TSB) · "
-                    f"🔒 **{n_403}** restringidos (HTTP 403)."
-                )
-                st.dataframe(pd.DataFrame(audit_rows_cached), use_container_width=True, hide_index=True)
-
-            # Inspector individual detallado (últimos 14/30 días de cualquier atleta)
-            coached_cached = st.session_state.get("icu_coached_athletes") or []
-            with st.expander("🔎 Inspeccionar Detalle Día a Día de un Atleta (Sueño, HRV, RHR, CTL, ATL, TSB)", expanded=bool(coached_cached)):
-                ci1, ci2, ci3 = st.columns([2.0, 0.9, 1.4])
-                with ci1:
-                    if coached_cached:
-                        ath_opts = {f"{a['name']} ({a['id']})": a["id"] for a in coached_cached}
-                        sel_ath_lbl = st.selectbox("Seleccionar atleta de tu lista Intervals.icu:", list(ath_opts.keys()), key="icu_insp_sel")
-                        insp_aid = ath_opts[sel_ath_lbl]
-                    else:
-                        insp_aid = st.text_input("ID de Atleta en Intervals.icu:", value=icu_cfg["coach_id"], key="icu_insp_manual_id")
-                with ci2:
-                    insp_days = st.selectbox("Rango:", [7, 14, 30], index=1, format_func=lambda d: f"Últimos {d} días", key="icu_insp_days")
-                with ci3:
-                    insp_override_key = st.text_input(
-                        "API Key personal atleta (opcional):",
-                        value="",
-                        type="password",
-                        placeholder="Vacío = usar Key del Coach",
-                        key="icu_insp_override_key",
-                    )
-
-                if st.button("📥 Consultar Wellness del Atleta", type="primary", key="btn_icu_inspect_one"):
-                    use_k = insp_override_key.strip() if insp_override_key.strip() else icu_cfg["api_key"]
-                    with st.spinner(f"Descargando últimos {insp_days} días de {insp_aid}..."):
-                        w_res = _icu_svc.fetch_athlete_wellness(use_k, insp_aid, days=insp_days)
-                    if not w_res["ok"]:
-                        st.error(f"❌ {w_res['error']}")
-                    else:
-                        av = w_res["availability"]
-                        lat = w_res["latest"]
-                        pills = [
-                            f"{'✅' if av['ctl'] else '⚪'} CTL",
-                            f"{'✅' if av['atl'] else '⚪'} ATL",
-                            f"{'✅' if av['tsb'] else '⚪'} TSB",
-                            f"{'✅' if av['hrv'] else '⚪'} HRV",
-                            f"{'✅' if av['rhr'] else '⚪'} RHR",
-                            f"{'✅' if av['sleep'] else '⚪'} Sueño",
-                        ]
-                        st.success("Campos detectados: " + " · ".join(pills))
-
-                        m1, m2, m3, m4, m5, m6 = st.columns(6)
-                        m1.metric("CTL (Fitness)", f"{lat['ctl']:.1f}" if lat.get("ctl") is not None else "—")
-                        m2.metric("ATL (Fatiga)", f"{lat['atl']:.1f}" if lat.get("atl") is not None else "—")
-                        m3.metric("TSB (Forma)", f"{lat['tsb']:+.1f}" if lat.get("tsb") is not None else "—")
-                        m4.metric("HRV", f"{lat['hrv']:.0f} ms" if lat.get("hrv") is not None else "—")
-                        m5.metric("RHR", f"{lat['rhr']} lpm" if lat.get("rhr") is not None else "—")
-                        m6.metric("Sueño", str(lat.get("sleep") or "—"))
-
-                        if w_res["rows"]:
-                            disp_cols = ["Fecha", "CTL", "ATL", "TSB", "Ramp", "HRV (ms)", "RHR (lpm)", "Sueño", "Score Sueño", "Readiness", "Peso (kg)", "Estrés"]
-                            df_w = pd.DataFrame(w_res["rows"])
-                            st.dataframe(df_w[[c for c in disp_cols if c in df_w.columns]], use_container_width=True, hide_index=True)
-                        if w_res["raw_keys_seen"]:
-                            st.caption("Campos crudos con datos en este atleta: `" + ", ".join(w_res["raw_keys_seen"][:30]) + "`")
+        import importlib as _imp_icu_cfg
+        import intervals_service as _icu_svc_cfg
+        import intervals_ui as _icu_ui_cfg
+        if not hasattr(_icu_svc_cfg, "sync_all_linked_members"):
+            _icu_svc_cfg = _imp_icu_cfg.reload(_icu_svc_cfg)
+        if not hasattr(_icu_ui_cfg, "render_config_intervals_panel"):
+            _icu_ui_cfg = _imp_icu_cfg.reload(_icu_ui_cfg)
+        _icu_ui_cfg.render_config_intervals_panel()
     except Exception as icu_cfg_err:
         st.warning(f"No se pudo cargar el módulo de Intervals.icu: {icu_cfg_err}")
 
@@ -2531,11 +2381,27 @@ elif page == "Analíticas AlphaX":
             except Exception:
                 pass
             
-            tab_clin, tab_lac, tab_sleep = st.tabs([
+            tab_clin, tab_icu, tab_lac, tab_sleep = st.tabs([
                 "🩸 Marcadores Clínicos / Hemogramas",
+                "⌚ Salud, Carga y Zonas (Garmin)",
                 "🧪 Pruebas de Lactato",
                 "💤 Monitoreo de Sueño (ASSQ)"
             ])
+
+            with tab_icu:
+                try:
+                    import importlib as _imp_icu_an
+                    import intervals_ui as _icu_ui_an
+                    if not hasattr(_icu_ui_an, "render_athlete_intervals_tab"):
+                        _icu_ui_an = _imp_icu_an.reload(_icu_ui_an)
+                    _icu_ui_an.render_athlete_intervals_tab(
+                        member_id=member_obj.id,
+                        athlete_name=selected_athlete,
+                        is_admin=True,
+                        key_prefix=f"crm_icu_{member_obj.id}",
+                    )
+                except Exception as e_icu_an:
+                    st.error(f"Error cargando panel Garmin / Intervals.icu: {e_icu_an}")
 
             with tab_clin:
                 tab_clin_history, tab_clin_new = st.tabs(["📊 Historial y Evolución", "📥 Registrar Nuevo Examen"])
