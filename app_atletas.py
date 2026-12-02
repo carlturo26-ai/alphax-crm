@@ -155,7 +155,7 @@ if st.query_params.get("app") != "atletas":
 # Estilos TrainingPeaks × AlphaX (Web Dashboard + Móvil PWA)
 import importlib as _imp_tp_ath
 import tp_theme as _tp_ath_mod
-if not hasattr(_tp_ath_mod, "get_athlete_tp_css"):
+if getattr(_tp_ath_mod, "THEME_VERSION", "") != "2026-12-01-v3":
     _tp_ath_mod = _imp_tp_ath.reload(_tp_ath_mod)
 css_styles = _tp_ath_mod.get_athlete_tp_css()
 if hasattr(st, "html"):

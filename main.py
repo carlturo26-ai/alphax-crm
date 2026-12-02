@@ -213,7 +213,7 @@ def force_schema_update(db_engine):
 # Estilos TrainingPeaks Coach Edition × AlphaX (Web + Móvil)
 import importlib as _imp_tp_crm
 import tp_theme as _tp_crm_mod
-if not hasattr(_tp_crm_mod, "get_admin_tp_css"):
+if getattr(_tp_crm_mod, "THEME_VERSION", "") != "2026-12-01-v3":
     _tp_crm_mod = _imp_tp_crm.reload(_tp_crm_mod)
 css_styles = _tp_crm_mod.get_admin_tp_css()
 try:
@@ -343,22 +343,28 @@ def render_athlete_links_box(athletes_names=None, title="📲 Enlaces App de Atl
             qr_url = f"https://api.qrserver.com/v1/create-qr-code/?size=220x220&data={urllib.parse.quote(general_link)}&color=00eeff&bgcolor=050505"
             st.markdown(f'<div style="text-align:center; padding:10px;"><img src="{qr_url}" style="border: 2px solid #00EEFF; border-radius: 12px; max-width: 180px;" alt="QR App Atletas"><br><small style="color:#00EEFF; font-weight:bold;">Escanea para entrar a AlphaX Atletas</small></div>', unsafe_allow_html=True)
 
+@st.cache_data(show_spinner=False)
+def _load_wolf_banner_b64() -> str:
+    import base64
+    img_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "images", "alphax_banner_logo.png")
+    if os.path.exists(img_path):
+        with open(img_path, "rb") as _f:
+            return base64.b64encode(_f.read()).decode("ascii")
+    return ""
+
+
 # Sidebar (TrainingPeaks Coach Edition × AlphaX)
 with st.sidebar:
-    # Logo AlphaX embebido en base64 (nunca falla ni se rompe en Streamlit Cloud)
-    try:
-        from logo_base64 import SIMBOLO_B64 as _SB_WOLF_B64, TEXTO_BLANCO_B64 as _SB_TXT_B64
+    # Imagen oficial del Lobo AlphaX embebida en base64 (nunca falla ni se rompe en Streamlit Cloud)
+    _wolf_b64 = _load_wolf_banner_b64()
+    if _wolf_b64:
         _sb_brand_html = f"""
-        <div style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 8px 12px 8px;
-                    background:linear-gradient(180deg, rgba(0,238,255,0.08) 0%, rgba(11,16,28,0.2) 100%);
-                    border:1px solid rgba(0,238,255,0.20);border-radius:14px;margin-bottom:10px;">
-            <div style="width:74px;height:74px;border-radius:50%;
-                        background:radial-gradient(circle, rgba(0,238,255,0.18) 0%, rgba(7,11,18,0.9) 72%);
-                        border:2px solid rgba(0,238,255,0.55);display:flex;align-items:center;justify-content:center;
-                        box-shadow:0 0 18px rgba(0,238,255,0.22);">
-                <img src="data:image/png;base64,{_SB_WOLF_B64}" alt="AlphaX Wolf" style="width:48px;height:48px;object-fit:contain;">
-            </div>
-            <img src="data:image/png;base64,{_SB_TXT_B64}" alt="AlphaX" style="max-width:142px;height:auto;object-fit:contain;margin-top:2px;">
+        <div style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 8px 10px 8px;
+                    background:linear-gradient(180deg, rgba(0,238,255,0.07) 0%, rgba(11,16,28,0.25) 100%);
+                    border:1px solid rgba(0,238,255,0.22);border-radius:14px;margin-bottom:10px;">
+            <img src="data:image/png;base64,{_wolf_b64}" alt="AlphaX Training Team"
+                 style="width:100%;max-width:210px;height:auto;border-radius:10px;display:block;object-fit:cover;
+                        box-shadow:0 4px 16px rgba(0,0,0,0.45);">
             <span style="background:rgba(0,238,255,0.12);color:#00EEFF;border:1px solid rgba(0,238,255,0.34);
                          font-family:Outfit,sans-serif;font-size:0.65rem;font-weight:800;letter-spacing:1.1px;
                          padding:3px 10px;border-radius:999px;text-transform:uppercase;">⚡ COACH EDITION</span>
@@ -368,7 +374,7 @@ with st.sidebar:
             st.html(_sb_brand_html)
         else:
             st.markdown(_sb_brand_html, unsafe_allow_html=True)
-    except Exception:
+    else:
         st.markdown("<h3 style='text-align:center;color:#00EEFF;margin:6px 0;'>🐺 ALPHAX COACH</h3>", unsafe_allow_html=True)
 
     nav_options = [

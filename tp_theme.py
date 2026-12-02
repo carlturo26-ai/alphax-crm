@@ -16,6 +16,8 @@ from datetime import date
 import html as _html
 from typing import Any, Dict, List, Optional
 
+THEME_VERSION = "2026-12-01-v3"
+
 
 _FONTS_LINK = (
     '<link rel="preconnect" href="https://fonts.googleapis.com">'
@@ -629,13 +631,14 @@ label[data-testid="stWidgetLabel"] p {{
 }}
 
 /* Contenedor principal limpio (con margen seguro debajo de la barra superior de Streamlit) */
-div[data-testid="stMainBlockContainer"], .stMainBlockContainer, section.main .block-container {{
-    padding-top: 4.2rem !important;
+div[data-testid="stMainBlockContainer"], .stMainBlockContainer, section.main .block-container, .block-container {{
+    padding-top: 4.5rem !important;
     padding-bottom: calc(2.6rem + env(safe-area-inset-bottom, 0px)) !important;
 }}
 header[data-testid="stHeader"] {{
     background: transparent !important;
     backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
 }}
 
 /* ── Sidebar Rail estilo TrainingPeaks Coach Edition ── */
@@ -895,7 +898,8 @@ div[data-testid="stDataEditor"] span {{
     border: 1px solid var(--ax-border);
     border-left: 3.5px solid var(--ax-cyan);
     border-radius: 12px;
-    padding: 12px 16px;
+    padding: 13px 18px;
+    margin-top: 0.4rem;
     margin-bottom: 14px;
     display: flex;
     flex-wrap: wrap;
