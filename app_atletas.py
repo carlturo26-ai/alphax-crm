@@ -317,15 +317,52 @@ else:
     st.markdown(banner_html, unsafe_allow_html=True)
 
 
+def _ensure_avatar_col_safe() -> None:
+    """Crea members.avatar_b64 directamente vía SQL (inmune a caché de módulos en Streamlit Cloud)."""
+    from sqlalchemy import text as _sql_text
+    try:
+        is_sqlite = str(engine.url).startswith("sqlite")
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            if is_sqlite:
+                cols = {str(r[1]).lower() for r in conn.execute(_sql_text("PRAGMA table_info(members);")).fetchall()}
+                if "avatar_b64" not in cols:
+                    conn.execute(_sql_text("ALTER TABLE members ADD COLUMN avatar_b64 TEXT;"))
+            else:
+                conn.execute(_sql_text("ALTER TABLE members ADD COLUMN IF NOT EXISTS avatar_b64 TEXT;"))
+    except Exception:
+        pass
+
+
+def _get_member_avatar_b64(member_id: int):
+    from sqlalchemy import text as _sql_text
+    if not member_id:
+        return None
+    try:
+        _ensure_avatar_col_safe()
+        with engine.connect() as conn:
+            row = conn.execute(_sql_text("SELECT avatar_b64 FROM members WHERE id = :mid"), {"mid": int(member_id)}).fetchone()
+            return row[0] if row else None
+    except Exception:
+        return None
+
+
+def _set_member_avatar_b64(member_id: int, b64_val) -> None:
+    from sqlalchemy import text as _sql_text
+    _ensure_avatar_col_safe()
+    with engine.begin() as conn:
+        conn.execute(
+            _sql_text("UPDATE members SET avatar_b64 = :av WHERE id = :mid"),
+            {"av": b64_val, "mid": int(member_id)},
+        )
+
+
 def _save_athlete_avatar_photo(member_id: int, uploaded_file) -> tuple[bool, str]:
-    """Recorta a cuadrado 220x220 JPEG base64 y guarda en Member.avatar_b64."""
+    """Recorta a cuadrado 220x220 JPEG base64 y guarda en members.avatar_b64."""
     try:
         import base64 as _b64
         import io as _io
         from PIL import Image, ImageOps
-        from database import ensure_avatar_schema
 
-        ensure_avatar_schema()
         raw_bytes = uploaded_file.getvalue()
         img = Image.open(_io.BytesIO(raw_bytes))
         img = ImageOps.exif_transpose(img).convert("RGB")
@@ -333,12 +370,7 @@ def _save_athlete_avatar_photo(member_id: int, uploaded_file) -> tuple[bool, str
         buf = _io.BytesIO()
         img.save(buf, format="JPEG", quality=84, optimize=True)
         b64_str = _b64.b64encode(buf.getvalue()).decode("ascii")
-        with SessionLocal() as s_av:
-            m_av = s_av.query(Member).filter(Member.id == int(member_id)).first()
-            if not m_av:
-                return False, "No se encontró el perfil del atleta."
-            m_av.avatar_b64 = b64_str
-            s_av.commit()
+        _set_member_avatar_b64(member_id, b64_str)
         return True, "✅ Foto de perfil actualizada."
     except Exception as e_av:
         return False, f"No se pudo procesar la foto: {e_av}"
@@ -365,11 +397,7 @@ def _render_avatar_uploader_panel(member_id: int, current_avatar_b64, key_prefix
         if current_avatar_b64:
             if st.button("🗑️ Quitar Foto", use_container_width=True, key=f"{key_prefix}_av_del_{member_id}"):
                 try:
-                    with SessionLocal() as s_av:
-                        m_av = s_av.query(Member).filter(Member.id == int(member_id)).first()
-                        if m_av:
-                            m_av.avatar_b64 = None
-                            s_av.commit()
+                    _set_member_avatar_b64(member_id, None)
                     st.toast("Foto eliminada", icon="🗑️")
                     st.rerun()
                 except Exception as e_del:
@@ -788,11 +816,7 @@ else:
     atleta = st.session_state["athlete_user"]
     
     # Asegurar columna de foto de perfil antes de consultar el socio
-    try:
-        from database import ensure_avatar_schema as _ensure_av_col
-        _ensure_av_col()
-    except Exception:
-        pass
+    _ensure_avatar_col_safe()
 
     # REGLA ESTRICTA: Validar en tiempo real si el socio sigue activo en AlphaX
     member_avatar_b64 = None
@@ -815,8 +839,8 @@ else:
             member_gender = getattr(m_check, "gender", None) or "Hombre"
             member_goal_name = getattr(m_check, "athlete_goal", None)
             member_goal_date = getattr(m_check, "goal_race_date", None)
-            member_avatar_b64 = getattr(m_check, "avatar_b64", None)
             st.session_state["athlete_member_id"] = member_id
+    member_avatar_b64 = _get_member_avatar_b64(member_id)
 
     # Mantener app=atletas sin exponer el nombre del deportista en la URL
     if st.query_params.get("app") != "atletas":
