@@ -908,14 +908,7 @@ else:
         else:
             st.markdown(al_banner, unsafe_allow_html=True)
 
-    col_photo, col_sync, col_logout = st.columns([1.15, 1.15, 0.85])
-    with col_photo:
-        if hasattr(st, "popover"):
-            with st.popover("📷 Mi Foto", use_container_width=True):
-                _render_avatar_uploader_panel(member_id, member_avatar_b64, key_prefix="top_pop")
-        else:
-            with st.expander("📷 Mi Foto", expanded=False):
-                _render_avatar_uploader_panel(member_id, member_avatar_b64, key_prefix="top_exp")
+    col_sync, col_logout = st.columns([1, 1])
     with col_sync:
         if st.button("🔄 Refrescar", key="sync_btn", use_container_width=True, help="Refresca y sincroniza la última versión en tu teléfono"):
             st.cache_data.clear()
@@ -937,6 +930,9 @@ else:
             st.query_params.clear()
             st.query_params["app"] = "atletas"
             st.rerun()
+
+    with st.expander("📷 Cambiar mi Foto de Perfil", expanded=False):
+        _render_avatar_uploader_panel(member_id, member_avatar_b64, key_prefix="top_exp")
 
     # ── AVISO DESTACADO DE MENSUALIDAD AL ENTRAR (SOLO SI NO ESTÁ AL DÍA) ──
     if not pay_status["is_paid"]:
