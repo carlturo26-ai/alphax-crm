@@ -155,7 +155,7 @@ if st.query_params.get("app") != "atletas":
 # Estilos TrainingPeaks × AlphaX (Web Dashboard + Móvil PWA)
 import importlib as _imp_tp_ath
 import tp_theme as _tp_ath_mod
-if getattr(_tp_ath_mod, "THEME_VERSION", "") != "2026-12-01-v4":
+if getattr(_tp_ath_mod, "THEME_VERSION", "") != "2026-12-01-v5":
     _tp_ath_mod = _imp_tp_ath.reload(_tp_ath_mod)
 css_styles = _tp_ath_mod.get_athlete_tp_css()
 if hasattr(st, "html"):
@@ -463,7 +463,10 @@ if not st.session_state["logged_out"] and st.session_state["athlete_user"] is No
                             ttl_seconds=30 * 86400,
                             extra={"uid": int(target_member.id)},
                         )
-                        cookie_controller.set(ATHLETE_COOKIE_NAME, signed_ath, max_age=30 * 86400)
+                        try:
+                            cookie_controller.set(ATHLETE_COOKIE_NAME, signed_ath, max_age=30 * 86400)
+                        except Exception:
+                            pass
                         try:
                             cookie_controller.set("athlete_user_cookie", "", max_age=0)
                         except Exception:
@@ -598,7 +601,10 @@ if not st.session_state["athlete_user"]:
                                     ttl_seconds=30 * 86400,
                                     extra={"uid": int(m_obj.id)},
                                 )
-                                cookie_controller.set(ATHLETE_COOKIE_NAME, signed_ath, max_age=30 * 86400)
+                                try:
+                                    cookie_controller.set(ATHLETE_COOKIE_NAME, signed_ath, max_age=30 * 86400)
+                                except Exception:
+                                    pass
                                 try:
                                     cookie_controller.set("athlete_user_cookie", "", max_age=0)
                                 except Exception:

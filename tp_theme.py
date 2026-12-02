@@ -16,7 +16,7 @@ from datetime import date
 import html as _html
 from typing import Any, Dict, List, Optional
 
-THEME_VERSION = "2026-12-01-v4"
+THEME_VERSION = "2026-12-01-v5"
 
 
 _FONTS_LINK = (
@@ -124,6 +124,13 @@ div[data-baseweb="input"] > div:focus-within,
 div[data-baseweb="textarea"] > div:focus-within {{
     border-color: var(--ax-cyan) !important;
     box-shadow: 0 0 0 3px rgba(0, 238, 255, 0.18) !important;
+}}
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {{
+    -webkit-box-shadow: 0 0 0 1000px #0D1422 inset !important;
+    -webkit-text-fill-color: #F8FAFC !important;
+    caret-color: #00EEFF !important;
 }}
 div[data-baseweb="select"] > div {{
     background-color: #0D1422 !important;
@@ -557,8 +564,8 @@ div[data-testid="stDataFrame"] {{
 
 /* ── RESPONSIVE MÓVIL (<= 768px — Experiencia TrainingPeaks Mobile App) ── */
 @media (max-width: 768px) {{
-    .stMainBlockContainer, section.main .block-container {{
-        padding-top: 2.6rem !important;
+    div[data-testid="stMainBlockContainer"], .stMainBlockContainer, section.main .block-container {{
+        padding-top: calc(4.1rem + env(safe-area-inset-top, 0px)) !important;
         padding-left: 0.68rem !important;
         padding-right: 0.68rem !important;
         padding-bottom: calc(2.2rem + env(safe-area-inset-bottom, 0px)) !important;
