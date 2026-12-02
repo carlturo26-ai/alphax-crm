@@ -152,140 +152,12 @@ except Exception:
 if st.query_params.get("app") != "atletas":
     st.query_params["app"] = "atletas"
 
-# Estilos personalizados para la app pública (tema oscuro AlphaX)
-# Estilos personalizados para la app pública (tema oscuro AlphaX)
-css_styles = """
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Nunito+Sans:wght@300;400;600;700;800;900&display=swap" rel="stylesheet">
-<style>
-/* Tipografía y suavizado de fuentes */
-html, body, [class*="css"], .stApp {
-    font-family: 'Outfit', 'Nunito Sans', -apple-system, BlinkMacSystemFont, sans-serif !important;
-    color: #F0F4F8 !important;
-    -webkit-font-smoothing: antialiased;
-}
-body, .stApp {
-    background-color: #07090E !important;
-    background-image: 
-        radial-gradient(circle at 50% 0%, rgba(0, 238, 255, 0.12) 0%, transparent 45%),
-        radial-gradient(circle at 100% 20%, rgba(0, 102, 255, 0.08) 0%, transparent 40%) !important;
-    background-attachment: fixed !important;
-}
-/* Limpieza de cabecera de Streamlit */
-header[data-testid="stHeader"] { background: transparent !important; }
-footer { visibility: hidden !important; }
-/* Ocultar aviso "Press Enter to submit form" que se superpone en campos numéricos/texto */
-[data-testid="InputInstructions"],
-div[data-testid="stNumberInput"] [data-testid="InputInstructions"],
-div[data-testid="stTextInput"] [data-testid="InputInstructions"] {
-    display: none !important;
-}
-/* Controles de Entrada (Inputs oscuros modernos) */
-div[data-baseweb="input"] > div, div[data-baseweb="base-input"] {
-    background-color: rgba(18, 22, 34, 0.85) !important;
-    border: 1px solid rgba(0, 238, 255, 0.25) !important;
-    border-radius: 12px !important;
-    color: #FFFFFF !important;
-    transition: all 0.25s ease !important;
-}
-div[data-baseweb="input"] > div:focus-within {
-    border-color: #00EEFF !important;
-    box-shadow: 0 0 16px rgba(0, 238, 255, 0.4) !important;
-}
-div[data-baseweb="select"] > div {
-    background-color: rgba(18, 22, 34, 0.9) !important;
-    border: 1px solid rgba(0, 238, 255, 0.3) !important;
-    border-radius: 12px !important;
-    color: #FFFFFF !important;
-}
-div[data-baseweb="menu"], div[role="listbox"], div[role="option"] {
-    background-color: #0F121C !important;
-    color: #FFFFFF !important;
-}
-div[role="option"]:hover, div[role="option"][aria-selected="true"] {
-    background: linear-gradient(90deg, #00EEFF, #0088FF) !important;
-    color: #000000 !important;
-    font-weight: 700 !important;
-}
-/* Botones estilo TrainingPeaks */
-.stButton > button {
-    border-radius: 10px !important;
-    font-weight: 700 !important;
-    font-size: 0.9rem !important;
-    letter-spacing: 0.4px !important;
-    border: 1px solid rgba(0, 238, 255, 0.4) !important;
-    color: #00EEFF !important;
-    background: rgba(0, 238, 255, 0.06) !important;
-    padding: 9px 18px !important;
-    transition: all 0.25s ease !important;
-    backdrop-filter: blur(8px) !important;
-}
-.stButton > button:hover {
-    background: linear-gradient(135deg, #00EEFF, #0088FF) !important;
-    color: #000000 !important;
-    border-color: #00EEFF !important;
-    box-shadow: 0 0 18px rgba(0, 238, 255, 0.45) !important;
-    transform: translateY(-1px) !important;
-}
-/* Segmented Tab Bar - Estilo Pro Dashboard */
-div[data-baseweb="tab-list"] {
-    display: flex !important;
-    gap: 8px !important;
-    padding: 6px 2px 14px 2px !important;
-    overflow-x: auto !important;
-    -webkit-overflow-scrolling: touch !important;
-    border-bottom: 1.5px solid rgba(0, 238, 255, 0.15) !important;
-    justify-content: center !important;
-}
-button[data-baseweb="tab"] {
-    background: rgba(15, 19, 30, 0.85) !important;
-    border: 1.5px solid rgba(255, 255, 255, 0.08) !important;
-    border-radius: 12px !important;
-    padding: 10px 16px !important;
-    font-size: 0.88rem !important;
-    font-weight: 700 !important;
-    color: #8E9BAE !important;
-    text-align: center !important;
-    min-width: 105px !important;
-    flex: 1 1 0px !important;
-    max-width: 220px !important;
-    transition: all 0.25s ease !important;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.35) !important;
-    white-space: normal !important;
-    line-height: 1.25 !important;
-}
-button[data-baseweb="tab"]:hover {
-    border-color: rgba(0, 238, 255, 0.5) !important;
-    color: #00EEFF !important;
-    transform: translateY(-1px) !important;
-}
-button[data-baseweb="tab"][aria-selected="true"] {
-    background: linear-gradient(135deg, rgba(0, 238, 255, 0.22), rgba(0, 102, 255, 0.38)) !important;
-    border: 1.5px solid #00EEFF !important;
-    color: #00EEFF !important;
-    font-weight: 800 !important;
-    box-shadow: 0 0 16px rgba(0, 238, 255, 0.4) !important;
-}
-div[data-baseweb="tab-border"], div[data-baseweb="tab-highlight"] { display: none !important; }
-/* Tarjetas de Gráficas Plotly */
-.stPlotlyChart {
-    background: rgba(14, 18, 28, 0.9) !important;
-    border-radius: 18px !important;
-    border: 1.5px solid rgba(0, 238, 255, 0.22) !important;
-    padding: 6px !important;
-    overflow: hidden !important;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6) !important;
-    backdrop-filter: blur(12px) !important;
-}
-/* Expanders Glassmorphism */
-div.stExpander {
-    background: rgba(15, 19, 30, 0.75) !important;
-    border: 1px solid rgba(0, 238, 255, 0.18) !important;
-    border-radius: 14px !important;
-    backdrop-filter: blur(10px) !important;
-    box-shadow: 0 6px 20px rgba(0,0,0,0.4) !important;
-}
-</style>
-"""
+# Estilos TrainingPeaks × AlphaX (Web Dashboard + Móvil PWA)
+import importlib as _imp_tp_ath
+import tp_theme as _tp_ath_mod
+if not hasattr(_tp_ath_mod, "get_athlete_tp_css"):
+    _tp_ath_mod = _imp_tp_ath.reload(_tp_ath_mod)
+css_styles = _tp_ath_mod.get_athlete_tp_css()
 if hasattr(st, "html"):
     st.html(css_styles)
 else:
@@ -880,6 +752,9 @@ else:
             st.rerun()
         else:
             member_id = m_check.id
+            member_gender = getattr(m_check, "gender", None) or "Hombre"
+            member_goal_name = getattr(m_check, "athlete_goal", None)
+            member_goal_date = getattr(m_check, "goal_race_date", None)
             st.session_state["athlete_member_id"] = member_id
 
     # Mantener app=atletas sin exponer el nombre del deportista en la URL
@@ -888,10 +763,11 @@ else:
     if "athlete" in st.query_params:
         st.query_params.pop("athlete", None)
 
-    # Consultar datos más recientes para el Physiological HUD (Estilo TrainingPeaks)
+    # Consultar datos más recientes para el Home Dashboard estilo TrainingPeaks
     latest_sleep = None
     latest_blood = None
     latest_lac = None
+    icu_data = {"linked": False, "eval": {"latest": {}, "alerts": []}, "snapshot": None}
     if member_id:
         try:
             with SessionLocal() as s_hud:
@@ -900,41 +776,49 @@ else:
                 latest_lac = s_hud.query(LactateTest).filter(LactateTest.member_id == member_id).order_by(LactateTest.test_date.desc(), LactateTest.id.desc()).first()
         except Exception:
             pass
+        try:
+            import intervals_service as _icu_hdr_svc
+            if not hasattr(_icu_hdr_svc, "load_member_intervals_data"):
+                _icu_hdr_svc = _imp_tp_ath.reload(_icu_hdr_svc)
+            icu_data = _icu_hdr_svc.load_member_intervals_data(member_id, days=35)
+        except Exception:
+            pass
+
+    icu_latest = (icu_data.get("eval") or {}).get("latest") or {}
+    icu_alerts = (icu_data.get("eval") or {}).get("alerts") or []
+    icu_snapshot = icu_data.get("snapshot") or {}
 
     # ── ESTADO DE PAGO DE MENSUALIDAD (AL DÍA, PENDIENTE O CRÍTICO) ──
     pay_status = get_athlete_membership_status(member_id)
     if pay_status["status_level"] == "green":
-        badge_html = """<span style="background: rgba(0, 255, 136, 0.16); color: #00FF88; border: 1.5px solid rgba(0, 255, 136, 0.5); font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; box-shadow: 0 0 10px rgba(0, 255, 136, 0.25);">✅ Activo</span>"""
+        badge_html = """<span style="background: rgba(34, 197, 94, 0.15); color: #4ADE80; border: 1px solid rgba(34, 197, 94, 0.45); font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px;">✅ Activo</span>"""
     elif pay_status["status_level"] == "yellow":
-        badge_html = """<span style="background: rgba(255, 170, 0, 0.18); color: #FFAA00; border: 1.5px solid rgba(255, 170, 0, 0.6); font-size: 0.68rem; font-weight: 800; padding: 4px 8px; border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; box-shadow: 0 0 10px rgba(255, 170, 0, 0.25);">⚠️ Pendiente de Pago</span>"""
+        badge_html = """<span style="background: rgba(250, 204, 21, 0.16); color: #FDE047; border: 1px solid rgba(250, 204, 21, 0.55); font-size: 0.68rem; font-weight: 800; padding: 4px 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px;">⚠️ Pago Pendiente</span>"""
     else:
-        badge_html = """<span style="background: rgba(255, 51, 85, 0.22); color: #FF3355; border: 1.5px solid #FF3355; font-size: 0.68rem; font-weight: 800; padding: 4px 8px; border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; box-shadow: 0 0 14px rgba(255, 51, 85, 0.4);">🚨 Pago Vencido</span>"""
+        badge_html = """<span style="background: rgba(255, 75, 75, 0.20); color: #FF6B6B; border: 1px solid #FF4B4B; font-size: 0.68rem; font-weight: 800; padding: 4px 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px;">🚨 Pago Vencido</span>"""
 
-    # ── BARRA DE PERFIL Y ACCIONES (REFRESCAR / SALIR) ────────────────
-    prof_html = f"""<div style="display: flex; align-items: center; justify-content: space-between; gap: 11px; padding: 8px 10px; margin-bottom: 6px; background: rgba(16, 22, 34, 0.85); border: 1px solid rgba(0, 238, 255, 0.2); border-radius: 14px; box-shadow: 0 4px 16px rgba(0,0,0,0.4);">
-<div style="display: flex; align-items: center; gap: 11px;">
-<div style="position: relative; flex-shrink: 0;">
-<div style="width: 42px; height: 42px; border-radius: 50%; background: linear-gradient(135deg, rgba(0,238,255,0.2), rgba(0,102,255,0.3)); border: 2px solid #00EEFF; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 12px rgba(0,238,255,0.4);">
-<img src="data:image/png;base64,{SIMBOLO_B64}" style="width: 24px; height: 24px; object-fit: contain;">
-</div>
-<span style="position: absolute; bottom: 0; right: 0; width: 9px; height: 9px; border-radius: 50%; background: #00FF88; border: 2px solid #07090E; box-shadow: 0 0 6px #00FF88;"></span>
-</div>
-<div style="line-height: 1.2; overflow: hidden;">
-<div style="color: #FFFFFF; font-size: 1.02rem; font-weight: 800; letter-spacing: -0.2px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden;">{esc(atleta)}</div>
-<div style="display: flex; align-items: center; gap: 6px; margin-top: 2px;">
-<span style="background: rgba(0,238,255,0.12); color: #00EEFF; font-size: 0.62rem; font-weight: 800; padding: 1px 6px; border-radius: 5px; letter-spacing: 0.8px;">⚡ ATLETA PRO</span>
-<span style="color: #8E9BAE; font-size: 0.7rem; font-weight: 600;">Sincronizado</span>
-</div>
-</div>
-</div>
-<div style="flex-shrink: 0; text-align: right;">
-{badge_html}
-</div>
-</div>"""
+    # ── CABECERA ESTILO TRAININGPEAKS (AVATAR + FITNESS/FATIGUE/FORM + META) ──
+    prof_html = _tp_ath_mod.build_tp_athlete_topbar_html(
+        athlete_name=atleta,
+        symbol_b64=SIMBOLO_B64,
+        badge_html=badge_html,
+        intervals_latest=icu_latest,
+        intervals_linked=bool(icu_data.get("linked")),
+        goal_race_name=member_goal_name,
+        goal_race_date=member_goal_date,
+    )
     if hasattr(st, "html"):
         st.html(prof_html)
     else:
         st.markdown(prof_html, unsafe_allow_html=True)
+
+    # Banner inmediato si hay alertas de recuperación Garmin / Intervals
+    if icu_alerts:
+        al_banner = _tp_ath_mod.build_tp_athlete_alerts_banner_html(icu_alerts)
+        if hasattr(st, "html"):
+            st.html(al_banner)
+        else:
+            st.markdown(al_banner, unsafe_allow_html=True)
         
     col_sync, col_logout = st.columns([1, 1])
     with col_sync:
@@ -1094,29 +978,34 @@ else:
         lac_sub_txt = "Sin prueba"
         lac_date_txt = "Pendiente"
 
-    hud_html = f"""<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0 16px 0;">
-<div style="background: linear-gradient(145deg, rgba(16, 22, 34, 0.9), rgba(10, 13, 22, 0.95)); border: 1.5px solid rgba(0, 238, 255, 0.28); border-radius: 13px; padding: 10px 8px; box-shadow: 0 6px 18px rgba(0,0,0,0.45); text-align: center; position: relative; overflow: hidden;">
-<div style="position: absolute; top: 0; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, #00EEFF, #0088FF);"></div>
-<div style="color: #8E9BAE; font-size: 0.65rem; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; margin-bottom: 2px;">💤 SUEÑO</div>
-<div style="color: {sleep_color}; font-size: 1.25rem; font-weight: 900; line-height: 1.1; margin: 3px 0;">{sleep_score_txt}</div>
-<div style="display: inline-block; background: {sleep_bg}; color: {sleep_color}; font-size: 0.62rem; font-weight: 800; padding: 2px 6px; border-radius: 5px; margin-top: 2px;">{sleep_cat_txt}</div>
-<div style="color: #6C7D93; font-size: 0.62rem; margin-top: 4px; font-weight: 600;">{sleep_date_txt}</div>
-</div>
-<div style="background: linear-gradient(145deg, rgba(16, 22, 34, 0.9), rgba(10, 13, 22, 0.95)); border: 1.5px solid rgba(255, 51, 102, 0.28); border-radius: 13px; padding: 10px 8px; box-shadow: 0 6px 18px rgba(0,0,0,0.45); text-align: center; position: relative; overflow: hidden;">
-<div style="position: absolute; top: 0; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, #FF3366, #FF9900);"></div>
-<div style="color: #8E9BAE; font-size: 0.65rem; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; margin-bottom: 2px;">🩸 HEMOGLOBINA</div>
-<div style="color: #FFFFFF; font-size: 1.25rem; font-weight: 900; line-height: 1.1; margin: 3px 0;">{hb_val_txt}</div>
-<div style="display: inline-block; background: rgba(255, 51, 102, 0.12); color: #FF6688; font-size: 0.62rem; font-weight: 800; padding: 2px 6px; border-radius: 5px; margin-top: 2px;">{blood_sub_txt}</div>
-<div style="color: #6C7D93; font-size: 0.62rem; margin-top: 4px; font-weight: 600;">{blood_date_txt}</div>
-</div>
-<div style="background: linear-gradient(145deg, rgba(16, 22, 34, 0.9), rgba(10, 13, 22, 0.95)); border: 1.5px solid rgba(255, 215, 0, 0.28); border-radius: 13px; padding: 10px 8px; box-shadow: 0 6px 18px rgba(0,0,0,0.45); text-align: center; position: relative; overflow: hidden;">
-<div style="position: absolute; top: 0; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, #FFD700, #00EEFF);"></div>
-<div style="color: #8E9BAE; font-size: 0.65rem; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; margin-bottom: 2px;">⚡ UMBRAL LT2</div>
-<div style="color: #FFD700; font-size: 1.25rem; font-weight: 900; line-height: 1.1; margin: 3px 0;">{lac_lt2_txt}</div>
-<div style="display: inline-block; background: rgba(255, 215, 0, 0.12); color: #FFD700; font-size: 0.62rem; font-weight: 800; padding: 2px 6px; border-radius: 5px; margin-top: 2px;">{lac_sub_txt}</div>
-<div style="color: #6C7D93; font-size: 0.62rem; margin-top: 4px; font-weight: 600;">{lac_date_txt}</div>
-</div>
-</div>"""
+    # Evaluar si el hemograma más reciente tiene alertas clínicas
+    blood_has_alert = False
+    if latest_blood:
+        try:
+            _bw_al = get_clinical_alerts(latest_blood, member_gender)
+            blood_has_alert = bool(_bw_al)
+            if blood_has_alert:
+                blood_sub_txt = f"🚨 {len(_bw_al)} alerta(s) · {blood_sub_txt}"
+        except Exception:
+            pass
+
+    hud_html = _tp_ath_mod.build_tp_athlete_home_grid_html(
+        intervals_latest=icu_latest,
+        intervals_snapshot=icu_snapshot,
+        intervals_alerts=icu_alerts,
+        sleep_score_html=sleep_score_txt,
+        sleep_cat_txt=sleep_cat_txt,
+        sleep_color=sleep_color,
+        sleep_bg=sleep_bg,
+        sleep_date_txt=sleep_date_txt,
+        hb_val_html=hb_val_txt,
+        blood_sub_txt=blood_sub_txt,
+        blood_date_txt=blood_date_txt,
+        blood_has_alert=blood_has_alert,
+        lac_lt2_html=lac_lt2_txt,
+        lac_sub_txt=lac_sub_txt,
+        lac_date_txt=lac_date_txt,
+    )
     if hasattr(st, "html"):
         st.html(hud_html)
     else:
@@ -1176,16 +1065,16 @@ else:
                 member_id, key_prefix="ath_quick_prof", expanded=True, is_admin=False, use_expander=False
             )
 
-    # ── PESTAÑAS PRINCIPALES DEL PORTAL DE ATLETA ──────────────────────
-    prof_tab_lbl = "👤 Mi Perfil ⚠️" if (member_id and not prof_status.get("is_complete")) else "👤 Mi Perfil"
-    tab_wolfy, tab_race, tab_icu, tab_prof, tab_bw, tab_lac, tab_sleep = st.tabs([
-        "🐺 Wolfy AI Coach",
-        "🏁 Planes de Carrera",
-        "⌚ Salud y Zonas (Garmin)",
+    # ── NAVEGACIÓN PRINCIPAL ESTILO TRAININGPEAKS (WEB + MÓVIL) ────────
+    prof_tab_lbl = "👤 Perfil ⚠️" if (member_id and not prof_status.get("is_complete")) else "👤 Perfil"
+    tab_icu, tab_race, tab_wolfy, tab_bw, tab_lac, tab_sleep, tab_prof = st.tabs([
+        "📈 Salud y Carga",
+        "🏁 Planes",
+        "🐺 Wolfy AI",
+        "🩸 Sangre",
+        "🧪 Lactato",
+        "💤 Sueño",
         prof_tab_lbl,
-        "🩸 Hemogramas",
-        "🧪 Pruebas de Lactato",
-        "💤 Sueño (ASSQ)"
     ])
 
     # ══════════════════════════════════════════════════════════════════

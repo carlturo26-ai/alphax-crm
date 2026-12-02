@@ -8,7 +8,7 @@ import streamlit as st
 # su propio título ("AlphaX Atletas"), ícono ("⚡") y layout centrado en móvil.
 if st.query_params.get("app") == "atletas":
     import sys
-    for _m in ("security_utils", "intervals_service", "intervals_ui", "wolfy_bot", "birthday_service", "password_reset_service", "interactive_course_charts", "race_strategy_engine", "running_strategy_engine", "running_strategy_ui", "race_strategy_ui", "app_atletas"):
+    for _m in ("tp_theme", "security_utils", "intervals_service", "intervals_ui", "wolfy_bot", "birthday_service", "password_reset_service", "interactive_course_charts", "race_strategy_engine", "running_strategy_engine", "running_strategy_ui", "race_strategy_ui", "app_atletas"):
         if _m in sys.modules:
             del sys.modules[_m]
     import app_atletas
@@ -62,7 +62,7 @@ try:
     if ath_payload and not admin_ok_cookie and not st.session_state.get("password_correct"):
         st.query_params["app"] = "atletas"
         import sys
-        for _m in ("security_utils", "intervals_service", "intervals_ui", "wolfy_bot", "birthday_service", "password_reset_service", "interactive_course_charts", "race_strategy_engine", "running_strategy_engine", "running_strategy_ui", "race_strategy_ui", "app_atletas"):
+        for _m in ("tp_theme", "security_utils", "intervals_service", "intervals_ui", "wolfy_bot", "birthday_service", "password_reset_service", "interactive_course_charts", "race_strategy_engine", "running_strategy_engine", "running_strategy_ui", "race_strategy_ui", "app_atletas"):
             if _m in sys.modules:
                 del sys.modules[_m]
         import app_atletas
@@ -210,44 +210,12 @@ def force_schema_update(db_engine):
             pass
 
 
-# Estilos personalizados (CSS Hack para branding AlphaX)
-css_styles = """<link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@300;400;600;700;800;900&display=swap" rel="stylesheet"><style>
-/* GLOBAL RESET: Dark Mode Standard */
-html, body, [class*="css"], .stApp { font-family: 'Nunito Sans', sans-serif !important; background-color: #050505 !important; color: #FFFFFF !important; }
-/* Make all grey text bright cyan */
-p, label, span, .stMarkdown, h1, h2, h3, h4, h5, h6 { color: #00EEFF !important; }
-/* Cards */
-.metric-card { background-color: #121212; border: 1px solid #00EEFF; padding: 20px; border-radius: 10px; color: #00EEFF; box-shadow: 0 0 10px rgba(0, 238, 255, 0.1); }
-/* Sidebar and inputs to fit theme */
-section[data-testid="stSidebar"] { background-color: #0a0a0a !important; border-right: 1px solid rgba(0, 238, 255, 0.2); }
-.stDataFrame, .stTextInput > div > div > input, .stSelectbox > div > div > div, .stNumberInput > div > div > input, .stDateInput input { color: #FFFFFF !important; caret-color: #00EEFF; }
-/* Ocultar aviso "Press Enter to submit form" que se superpone en campos numéricos/texto */
-[data-testid="InputInstructions"], div[data-testid="stNumberInput"] [data-testid="InputInstructions"], div[data-testid="stTextInput"] [data-testid="InputInstructions"] { display: none !important; }
-div[data-baseweb="select"] > div { background-color: #121212 !important; border-color: #00EEFF !important; }
-div[data-baseweb="menu"], div[role="listbox"], div[role="option"] { background-color: #121212 !important; color: #FFFFFF !important; }
-div[role="option"]:hover, div[role="option"][aria-selected="true"] { background-color: #00EEFF !important; color: #000000 !important; }
-/* DATE PICKER & CALENDAR POPOVER: alto contraste y selección clara en modo oscuro */
-div[data-baseweb="datepicker"] > div { background-color: #121212 !important; border-color: #00EEFF !important; }
-div[data-baseweb="calendar"], div[data-baseweb="calendar"] > div { background-color: #111827 !important; color: #FFFFFF !important; border-radius: 10px !important; }
-div[data-baseweb="calendar"] button { color: #00EEFF !important; background-color: transparent !important; border: none !important; }
-div[data-baseweb="calendar"] button:hover { background-color: rgba(0, 238, 255, 0.16) !important; color: #FFFFFF !important; }
-div[data-baseweb="calendar"] [role="gridcell"] { color: #F8FAFC !important; font-weight: 700 !important; }
-div[data-baseweb="calendar"] [role="gridcell"]:hover { color: #00EEFF !important; }
-div[data-baseweb="calendar"] [role="gridcell"][aria-selected="true"] { color: #050505 !important; font-weight: 900 !important; }
-div[data-baseweb="calendar"] [role="gridcell"][aria-selected="true"]::after { background-color: #00EEFF !important; }
-div[data-baseweb="calendar"] [role="gridcell"][aria-disabled="true"] { color: #475569 !important; opacity: 0.45 !important; }
-/* BUTTONS */
-.stButton > button { border-radius: 8px; font-weight: 700; border: 1px solid #00EEFF; color: #00EEFF !important; background-color: transparent !important; transition: all 0.3s ease; }
-.stButton > button:hover { background-color: #00EEFF !important; color: #000000 !important; box-shadow: 0 0 15px rgba(0, 238, 255, 0.4); }
-/* CUSTOM GLIDE DATA GRID FONT SIZE AND WEIGHT */
-div[data-testid="stDataEditor"] button, div[data-testid="stDataEditor"] div, div[data-testid="stDataEditor"] span { font-size: 1.1rem !important; font-weight: 800 !important; color: #FFFFFF !important; }
-/* NAVEGACIÓN PRINCIPAL (Sidebar Radio Buttons) - Letras más grandes y claras */
-section[data-testid="stSidebar"] div[data-testid="stRadio"] > label { font-size: 1.25rem !important; font-weight: 900 !important; color: #00EEFF !important; letter-spacing: 0.5px !important; margin-bottom: 8px !important; }
-section[data-testid="stSidebar"] div[data-testid="stRadio"] div[role="radiogroup"] label { padding: 6px 10px !important; margin-bottom: 4px !important; border-radius: 8px !important; transition: background 0.2s ease; }
-section[data-testid="stSidebar"] div[data-testid="stRadio"] div[role="radiogroup"] label:hover { background-color: rgba(0, 238, 255, 0.08) !important; }
-section[data-testid="stSidebar"] div[data-testid="stRadio"] div[role="radiogroup"] label p, section[data-testid="stSidebar"] div[data-testid="stRadio"] div[role="radiogroup"] label span { font-size: 1.18rem !important; font-weight: 700 !important; color: #FFFFFF !important; letter-spacing: 0.3px !important; }
-section[data-testid="stSidebar"] div[data-testid="stRadio"] div[role="radiogroup"] label[data-checked="true"] p, section[data-testid="stSidebar"] div[data-testid="stRadio"] div[role="radiogroup"] label:has(input:checked) p { color: #00EEFF !important; font-weight: 800 !important; }
-</style>"""
+# Estilos TrainingPeaks Coach Edition × AlphaX (Web + Móvil)
+import importlib as _imp_tp_crm
+import tp_theme as _tp_crm_mod
+if not hasattr(_tp_crm_mod, "get_admin_tp_css"):
+    _tp_crm_mod = _imp_tp_crm.reload(_tp_crm_mod)
+css_styles = _tp_crm_mod.get_admin_tp_css()
 try:
     st.html(css_styles)
 except AttributeError:
@@ -375,37 +343,76 @@ def render_athlete_links_box(athletes_names=None, title="📲 Enlaces App de Atl
             qr_url = f"https://api.qrserver.com/v1/create-qr-code/?size=220x220&data={urllib.parse.quote(general_link)}&color=00eeff&bgcolor=050505"
             st.markdown(f'<div style="text-align:center; padding:10px;"><img src="{qr_url}" style="border: 2px solid #00EEFF; border-radius: 12px; max-width: 180px;" alt="QR App Atletas"><br><small style="color:#00EEFF; font-weight:bold;">Escanea para entrar a AlphaX Atletas</small></div>', unsafe_allow_html=True)
 
-# Sidebar
+# Sidebar (TrainingPeaks Coach Edition × AlphaX)
 with st.sidebar:
     # Use relative path so it resolves correctly on both local Mac and Streamlit Cloud
     try:
         st.image("assets/images/alphax_banner_logo.png", use_container_width=True)
     except Exception as e:
         st.error(f"Logo no encontrado: {e}")
-    
-    st.markdown("<h2 style='text-align: center; color: #00EEFF; margin-top: 10px;'>ALPHAX TEAM ADMIN</h2>", unsafe_allow_html=True)
-    
-    st.markdown("---")
+
+    st.markdown(
+        "<div style='text-align:center;margin:4px 0 10px 0;'>"
+        "<span style='background:rgba(0,238,255,0.12);color:#00EEFF;border:1px solid rgba(0,238,255,0.34);"
+        "font-family:Outfit,sans-serif;font-size:0.68rem;font-weight:800;letter-spacing:1.1px;"
+        "padding:4px 10px;border-radius:999px;text-transform:uppercase;'>⚡ ALPHAX COACH EDITION</span>"
+        "</div>",
+        unsafe_allow_html=True,
+    )
+
     nav_options = [
         "Dashboard",
         "Socios",
-        "Novedades/Pagos",
-        "Gastos",
-        "Configuración",
         "Analíticas AlphaX",
         "🏁 Estrategias de Carrera",
         "Wolfy AI Coach",
+        "Novedades/Pagos",
+        "Gastos",
+        "Configuración",
     ]
+    _nav_labels = {
+        "Dashboard": "🏠  Home · Dashboard",
+        "Socios": "👥  Atletas y Socios",
+        "Analíticas AlphaX": "📈  Analíticas y Garmin",
+        "🏁 Estrategias de Carrera": "🏁  Planes de Carrera",
+        "Wolfy AI Coach": "🐺  Wolfy AI Coach",
+        "Novedades/Pagos": "💳  Pagos y Mensualidades",
+        "Gastos": "💸  Gastos del Club",
+        "Configuración": "⚙️  Configuración y APIs",
+    }
     target_nav = st.session_state.get("crm_nav_radio", "Dashboard")
     if target_nav not in nav_options:
         target_nav = "Dashboard"
-    page = st.radio("Navegación", nav_options, index=nav_options.index(target_nav), key="crm_nav_radio")
+    page = st.radio(
+        "Espacio de Entrenador",
+        nav_options,
+        index=nav_options.index(target_nav),
+        format_func=lambda opt: _nav_labels.get(opt, opt),
+        key="crm_nav_radio",
+    )
 
     # Acceso rápido a enlaces de la App de Atletas desde el sidebar
-    render_athlete_links_box(title="📲 Enlaces App de Atletas", expanded=False, key_prefix="sb_links")
+    render_athlete_links_box(title="📲 App de Atletas (Web/Móvil)", expanded=False, key_prefix="sb_links")
 
+# Barra superior estilo TrainingPeaks Coach Edition
+_crm_page_meta = {
+    "Dashboard": ("🏠 Panel Principal del Club", "Resumen financiero, alertas clínicas, sueño y recuperación Garmin"),
+    "Socios": ("👥 Gestión de Atletas y Socios", "Directorio activo, fichas biométricas, estado y vinculación"),
+    "Analíticas AlphaX": ("📈 Analíticas, Carga PMC y Salud", "Hemogramas, lactato, sueño ASSQ y Garmin / Intervals.icu"),
+    "🏁 Estrategias de Carrera": ("🏁 Estrategias de Carrera", "Pacing, nutrición, perfiles de altimetría y exportación Garmin FIT"),
+    "Wolfy AI Coach": ("🐺 Wolfy AI Coach", "Asistente inteligente con contexto fisiológico y clínico completo"),
+    "Novedades/Pagos": ("💳 Pagos y Mensualidades", "Control mensual multi-año, recaudos y estado de socios"),
+    "Gastos": ("💸 Gastos Operativos", "Registro y clasificación contable de egresos del club"),
+    "Configuración": ("⚙️ Configuración e Integraciones", "Garmin / Intervals.icu Coach API, seguridad y respaldos"),
+}
+_pt_title, _pt_sub = _crm_page_meta.get(page, (str(page), ""))
+_crm_tb_html = _tp_crm_mod.build_tp_crm_topbar_html(_pt_title, _pt_sub)
+try:
+    st.html(_crm_tb_html)
+except AttributeError:
+    st.markdown(_crm_tb_html, unsafe_allow_html=True)
 
-    
+with st.sidebar:
     st.markdown("---")
     st.markdown("### Importar Excel")
     uploaded_file = st.file_uploader("Cargar 'CUENTA MULTISPORT'", type=["xlsx"])
