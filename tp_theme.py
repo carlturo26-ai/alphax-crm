@@ -91,16 +91,16 @@ h1, h2, h3, h4, .tp-kpi-val, .tp-topbar-name {{
 }}
 
 /* ── Contenedor Web Amplio tipo TrainingPeaks + Full-Bleed en Móvil ── */
-.stMainBlockContainer, section.main .block-container {{
+div[data-testid="stMainBlockContainer"], .stMainBlockContainer, section.main .block-container {{
     max-width: 1060px !important;
-    padding-top: 1.0rem !important;
+    padding-top: 3.4rem !important;
     padding-left: 1.4rem !important;
     padding-right: 1.4rem !important;
     padding-bottom: calc(2.4rem + env(safe-area-inset-bottom, 0px)) !important;
 }}
 
 /* Limpieza de Chrome nativo de Streamlit */
-header[data-testid="stHeader"] {{ background: transparent !important; height: 2.2rem !important; }}
+header[data-testid="stHeader"] {{ background: transparent !important; backdrop-filter: none !important; }}
 footer {{ visibility: hidden !important; }}
 [data-testid="InputInstructions"],
 div[data-testid="stNumberInput"] [data-testid="InputInstructions"],
@@ -505,7 +505,7 @@ div[data-testid="stDataFrame"] {{
 /* ── RESPONSIVE MÓVIL (<= 768px — Experiencia TrainingPeaks Mobile App) ── */
 @media (max-width: 768px) {{
     .stMainBlockContainer, section.main .block-container {{
-        padding-top: 0.55rem !important;
+        padding-top: 2.6rem !important;
         padding-left: 0.68rem !important;
         padding-right: 0.68rem !important;
         padding-bottom: calc(2.2rem + env(safe-area-inset-bottom, 0px)) !important;
@@ -628,14 +628,14 @@ label[data-testid="stWidgetLabel"] p {{
     font-size: 0.88rem !important;
 }}
 
-/* Contenedor principal limpio */
-.stMainBlockContainer, section.main .block-container {{
-    padding-top: 1.4rem !important;
+/* Contenedor principal limpio (con margen seguro debajo de la barra superior de Streamlit) */
+div[data-testid="stMainBlockContainer"], .stMainBlockContainer, section.main .block-container {{
+    padding-top: 4.2rem !important;
     padding-bottom: calc(2.6rem + env(safe-area-inset-bottom, 0px)) !important;
 }}
 header[data-testid="stHeader"] {{
-    background: rgba(7, 11, 18, 0.72) !important;
-    backdrop-filter: blur(8px) !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
 }}
 
 /* ── Sidebar Rail estilo TrainingPeaks Coach Edition ── */
@@ -644,7 +644,7 @@ section[data-testid="stSidebar"] {{
     border-right: 1px solid var(--ax-border) !important;
 }}
 section[data-testid="stSidebar"] > div:first-child {{
-    padding-top: 1rem !important;
+    padding-top: 0.8rem !important;
 }}
 section[data-testid="stSidebar"] div[data-testid="stRadio"] > label {{
     font-family: var(--ax-font-display) !important;
@@ -665,6 +665,10 @@ section[data-testid="stSidebar"] div[data-testid="stRadio"] div[role="radiogroup
     border-left: 3px solid transparent !important;
     transition: background 0.16s ease, border-color 0.16s ease !important;
     min-height: 40px !important;
+}}
+/* Ocultar el círculo nativo del radio en el sidebar para aspecto de menú SaaS TrainingPeaks */
+section[data-testid="stSidebar"] div[data-testid="stRadio"] div[role="radiogroup"] label > div:first-child {{
+    display: none !important;
 }}
 section[data-testid="stSidebar"] div[data-testid="stRadio"] div[role="radiogroup"] label:hover {{
     background-color: rgba(148, 163, 184, 0.08) !important;
@@ -926,10 +930,10 @@ div[data-testid="stDataEditor"] span {{
 
 /* ── Responsive Móvil para el Admin CRM ── */
 @media (max-width: 768px) {{
-    .stMainBlockContainer, section.main .block-container {{
+    div[data-testid="stMainBlockContainer"], .stMainBlockContainer, section.main .block-container {{
         padding-left: 0.75rem !important;
         padding-right: 0.75rem !important;
-        padding-top: 0.85rem !important;
+        padding-top: 3.6rem !important;
     }}
     .tp-crm-topbar {{
         padding: 10px 12px;

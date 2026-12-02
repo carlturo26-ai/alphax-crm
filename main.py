@@ -345,20 +345,31 @@ def render_athlete_links_box(athletes_names=None, title="📲 Enlaces App de Atl
 
 # Sidebar (TrainingPeaks Coach Edition × AlphaX)
 with st.sidebar:
-    # Use relative path so it resolves correctly on both local Mac and Streamlit Cloud
+    # Logo AlphaX embebido en base64 (nunca falla ni se rompe en Streamlit Cloud)
     try:
-        st.image("assets/images/alphax_banner_logo.png", use_container_width=True)
-    except Exception as e:
-        st.error(f"Logo no encontrado: {e}")
-
-    st.markdown(
-        "<div style='text-align:center;margin:4px 0 10px 0;'>"
-        "<span style='background:rgba(0,238,255,0.12);color:#00EEFF;border:1px solid rgba(0,238,255,0.34);"
-        "font-family:Outfit,sans-serif;font-size:0.68rem;font-weight:800;letter-spacing:1.1px;"
-        "padding:4px 10px;border-radius:999px;text-transform:uppercase;'>⚡ ALPHAX COACH EDITION</span>"
-        "</div>",
-        unsafe_allow_html=True,
-    )
+        from logo_base64 import SIMBOLO_B64 as _SB_WOLF_B64, TEXTO_BLANCO_B64 as _SB_TXT_B64
+        _sb_brand_html = f"""
+        <div style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 8px 12px 8px;
+                    background:linear-gradient(180deg, rgba(0,238,255,0.08) 0%, rgba(11,16,28,0.2) 100%);
+                    border:1px solid rgba(0,238,255,0.20);border-radius:14px;margin-bottom:10px;">
+            <div style="width:74px;height:74px;border-radius:50%;
+                        background:radial-gradient(circle, rgba(0,238,255,0.18) 0%, rgba(7,11,18,0.9) 72%);
+                        border:2px solid rgba(0,238,255,0.55);display:flex;align-items:center;justify-content:center;
+                        box-shadow:0 0 18px rgba(0,238,255,0.22);">
+                <img src="data:image/png;base64,{_SB_WOLF_B64}" alt="AlphaX Wolf" style="width:48px;height:48px;object-fit:contain;">
+            </div>
+            <img src="data:image/png;base64,{_SB_TXT_B64}" alt="AlphaX" style="max-width:142px;height:auto;object-fit:contain;margin-top:2px;">
+            <span style="background:rgba(0,238,255,0.12);color:#00EEFF;border:1px solid rgba(0,238,255,0.34);
+                         font-family:Outfit,sans-serif;font-size:0.65rem;font-weight:800;letter-spacing:1.1px;
+                         padding:3px 10px;border-radius:999px;text-transform:uppercase;">⚡ COACH EDITION</span>
+        </div>
+        """
+        if hasattr(st, "html"):
+            st.html(_sb_brand_html)
+        else:
+            st.markdown(_sb_brand_html, unsafe_allow_html=True)
+    except Exception:
+        st.markdown("<h3 style='text-align:center;color:#00EEFF;margin:6px 0;'>🐺 ALPHAX COACH</h3>", unsafe_allow_html=True)
 
     nav_options = [
         "Dashboard",
