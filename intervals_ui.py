@@ -22,6 +22,14 @@ import streamlit as st
 
 import intervals_service as _icu_mod
 
+UI_VERSION = "2026-12-01-v2"
+_PLOTLY_SCRUB_CONFIG = {
+    "displayModeBar": False,
+    "scrollZoom": False,
+    "doubleClick": False,
+    "responsive": True,
+}
+
 
 def _svc():
     global _icu_mod
@@ -68,17 +76,17 @@ def _build_pmc_figure(wellness_asc: List[Dict[str, Any]]) -> go.Figure:
         subplot_titles=("📈 Fitness (CTL) y Fatiga (ATL)", "⚖️ Forma / Frescura (TSB = CTL − ATL)"),
     )
 
-    # Panel 1: CTL & ATL
+    # Panel 1: CTL (Azul TrainingPeaks) & ATL (Fucsia TrainingPeaks)
     fig.add_trace(
         go.Scatter(
             x=dates,
             y=ctls,
-            name="CTL (Fitness)",
+            name="Fitness (CTL)",
             mode="lines",
-            line=dict(color="#00EEFF", width=3),
+            line=dict(color="#38BDF8", width=3),
             fill="tozeroy",
-            fillcolor="rgba(0, 238, 255, 0.10)",
-            hovertemplate="<b>%{x}</b><br>CTL (Fitness): <b>%{y:.1f}</b><extra></extra>",
+            fillcolor="rgba(56, 189, 248, 0.12)",
+            hovertemplate="<span style='color:#38BDF8'>●</span> Fitness (CTL): <b>%{y:.1f}</b><extra></extra>",
         ),
         row=1,
         col=1,
@@ -87,10 +95,10 @@ def _build_pmc_figure(wellness_asc: List[Dict[str, Any]]) -> go.Figure:
         go.Scatter(
             x=dates,
             y=atls,
-            name="ATL (Fatiga)",
+            name="Fatiga (ATL)",
             mode="lines",
-            line=dict(color="#FF6B9D", width=2.5),
-            hovertemplate="<b>%{x}</b><br>ATL (Fatiga): <b>%{y:.1f}</b><extra></extra>",
+            line=dict(color="#EC4899", width=2.5),
+            hovertemplate="<span style='color:#F472B6'>●</span> Fatiga (ATL): <b>%{y:.1f}</b><extra></extra>",
         ),
         row=1,
         col=1,
@@ -125,28 +133,60 @@ def _build_pmc_figure(wellness_asc: List[Dict[str, Any]]) -> go.Figure:
         go.Scatter(
             x=dates,
             y=tsbs,
-            name="TSB (Forma)",
+            name="Forma (TSB)",
             mode="lines+markers",
-            line=dict(color="#FFD700", width=2.5),
-            marker=dict(size=4, color="#FFD700"),
-            hovertemplate="<b>%{x}</b><br>TSB (Forma): <b>%{y:+.1f}</b><extra></extra>",
+            line=dict(color="#FACC15", width=2.6),
+            marker=dict(size=4, color="#FACC15"),
+            hovertemplate="<span style='color:#FACC15'>●</span> Forma (TSB): <b>%{y:+.1f}</b><extra></extra>",
         ),
         row=2,
         col=1,
     )
 
+    # Unificar todos los trazos sobre un único eje X ("x") para que `hoversubplots="axis"`
+    # sincronice la línea vertical guía y muestre CTL (azul), ATL (fucsia) y TSB (amarillo)
+    # juntos al deslizar el dedo o mouse en cualquiera de los dos paneles, sin hacer zoom.
+    fig.update_traces(xaxis="x")
     fig.update_layout(
-        paper_bgcolor="#121212",
+        paper_bgcolor="#0F1624",
         plot_bgcolor="rgba(0,0,0,0)",
         font=dict(color="#E2E8F0", size=11),
         height=440,
-        margin=dict(l=12, r=12, t=42, b=16),
+        margin=dict(l=10, r=10, t=44, b=22),
         legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="center", x=0.5, bgcolor="rgba(0,0,0,0)"),
         hovermode="x unified",
+        hoversubplots="axis",
+        hoverdistance=100,
+        spikedistance=-1,
+        dragmode=False,
+        xaxis=dict(
+            anchor="y2",
+            domain=[0.0, 1.0],
+            showticklabels=True,
+            showgrid=False,
+            fixedrange=True,
+            showspikes=True,
+            spikemode="across",
+            spikesnap="cursor",
+            spikecolor="rgba(0, 238, 255, 0.70)",
+            spikethickness=1.5,
+            spikedash="dot",
+            tickfont=dict(color="#CBD5E1", size=10),
+        ),
+        xaxis2=dict(visible=False, fixedrange=True),
+        hoverlabel=dict(
+            bgcolor="rgba(11, 16, 28, 0.96)",
+            bordercolor="#38BDF8",
+            font=dict(color="#F8FAFC", size=12),
+        ),
     )
-    fig.update_xaxes(showgrid=False, tickfont=dict(color="#CBD5E1", size=10))
-    fig.update_yaxes(showgrid=True, gridcolor="rgba(255,255,255,0.08)", tickfont=dict(color="#CBD5E1", size=10))
-    fig.update_yaxes(range=[tsb_min, tsb_max], row=2, col=1)
+    fig.update_yaxes(
+        showgrid=True,
+        fixedrange=True,
+        gridcolor="rgba(255,255,255,0.08)",
+        tickfont=dict(color="#CBD5E1", size=10),
+    )
+    fig.update_yaxes(range=[tsb_min, tsb_max], fixedrange=True, row=2, col=1)
     return fig
 
 
@@ -253,21 +293,41 @@ def _build_recovery_figure(wellness_asc: List[Dict[str, Any]], baselines: Dict[s
             secondary_y=True,
         )
 
+    fig.update_traces(xaxis="x")
     fig.update_layout(
-        paper_bgcolor="#121212",
+        paper_bgcolor="#0F1624",
         plot_bgcolor="rgba(0,0,0,0)",
         font=dict(color="#E2E8F0", size=11),
         height=450,
-        margin=dict(l=12, r=12, t=42, b=16),
+        margin=dict(l=10, r=10, t=44, b=22),
         legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="center", x=0.5, bgcolor="rgba(0,0,0,0)"),
         hovermode="x unified",
+        hoversubplots="axis",
+        hoverdistance=100,
+        spikedistance=-1,
+        dragmode=False,
+        xaxis=dict(
+            anchor="y3",
+            domain=[0.0, 1.0],
+            showticklabels=True,
+            showgrid=False,
+            fixedrange=True,
+            showspikes=True,
+            spikemode="across",
+            spikesnap="cursor",
+            spikecolor="rgba(0, 238, 255, 0.60)",
+            spikethickness=1.3,
+            spikedash="dot",
+            tickfont=dict(color="#CBD5E1", size=10),
+        ),
+        xaxis2=dict(visible=False, fixedrange=True),
+        hoverlabel=dict(bgcolor="rgba(11, 16, 28, 0.96)", bordercolor="#00EEFF", font=dict(color="#F8FAFC", size=12)),
     )
-    fig.update_xaxes(showgrid=False, tickfont=dict(color="#CBD5E1", size=10))
-    fig.update_yaxes(showgrid=True, gridcolor="rgba(255,255,255,0.08)", tickfont=dict(color="#CBD5E1", size=10))
-    fig.update_yaxes(title_text="HRV (ms)", row=1, col=1, secondary_y=False, title_font=dict(color="#00FF88", size=10))
-    fig.update_yaxes(title_text="RHR (lpm)", row=1, col=1, secondary_y=True, showgrid=False, title_font=dict(color="#FF5252", size=10))
-    fig.update_yaxes(title_text="Horas", row=2, col=1, secondary_y=False, title_font=dict(color="#00EEFF", size=10))
-    fig.update_yaxes(title_text="Score", row=2, col=1, secondary_y=True, range=[0, 105], showgrid=False, title_font=dict(color="#FFD700", size=10))
+    fig.update_yaxes(showgrid=True, fixedrange=True, gridcolor="rgba(255,255,255,0.08)", tickfont=dict(color="#CBD5E1", size=10))
+    fig.update_yaxes(title_text="HRV (ms)", fixedrange=True, row=1, col=1, secondary_y=False, title_font=dict(color="#00FF88", size=10))
+    fig.update_yaxes(title_text="RHR (lpm)", fixedrange=True, row=1, col=1, secondary_y=True, showgrid=False, title_font=dict(color="#FF5252", size=10))
+    fig.update_yaxes(title_text="Horas", fixedrange=True, row=2, col=1, secondary_y=False, title_font=dict(color="#00EEFF", size=10))
+    fig.update_yaxes(title_text="Score", fixedrange=True, row=2, col=1, secondary_y=True, range=[0, 105], showgrid=False, title_font=dict(color="#FFD700", size=10))
     return fig
 
 
@@ -345,7 +405,7 @@ def _build_power_curve_figure(
             xanchor="center",
             font=dict(color="#00EEFF", size=14, weight="bold"),
         ),
-        paper_bgcolor="#121212",
+        paper_bgcolor="#0F1624",
         plot_bgcolor="rgba(0,0,0,0)",
         font=dict(color="#E2E8F0", size=11),
         height=340,
@@ -358,14 +418,17 @@ def _build_power_curve_figure(
             title="Duración del Esfuerzo (escala logarítmica)",
             gridcolor="rgba(255,255,255,0.08)",
             showgrid=True,
+            fixedrange=True,
         ),
         yaxis=dict(
             title="W/kg" if unit_mode == "W/kg" else "Vatios (W)",
             gridcolor="rgba(255,255,255,0.08)",
             showgrid=True,
+            fixedrange=True,
         ),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5, bgcolor="rgba(0,0,0,0)"),
         hovermode="x unified",
+        dragmode=False,
     )
     return fig
 
@@ -458,41 +521,42 @@ def render_athlete_intervals_tab(
         st.warning("Este atleta ya está vinculado, pulsa **🔄 Sincronizar Ahora** para descargar sus datos desde Garmin / Intervals.icu.")
         return
 
-    # Banner de Alertas Rojas de Recuperación / Fatiga
-    if alerts:
-        items_html = "".join(
-            f"<div style='margin-bottom:4px;'><strong style='color:#FF4B4B !important;'>🚨 {html.escape(a['title'])}</strong> "
-            f"<span style='color:#FCA5A5 !important; font-size:0.84rem;'>— {html.escape(a['detail'])}</span></div>"
-            for a in alerts
-        )
-        _render_html(
-            f"<div style='background:rgba(255,75,75,0.14); border:1.5px solid #FF4B4B; border-radius:10px; "
-            f"padding:10px 14px; margin-bottom:12px;'>{items_html}</div>"
-        )
+    # En modo Admin CRM mostramos el banner de alertas y los 6 KPIs;
+    # en el Portal del Atleta (is_admin=False) ya aparecen en la cabecera superior para NO repetirlos.
+    if is_admin:
+        if alerts:
+            items_html = "".join(
+                f"<div style='margin-bottom:4px;'><strong style='color:#FF4B4B !important;'>🚨 {html.escape(a['title'])}</strong> "
+                f"<span style='color:#FCA5A5 !important; font-size:0.84rem;'>— {html.escape(a['detail'])}</span></div>"
+                for a in alerts
+            )
+            _render_html(
+                f"<div style='background:rgba(255,75,75,0.14); border:1.5px solid #FF4B4B; border-radius:10px; "
+                f"padding:10px 14px; margin-bottom:12px;'>{items_html}</div>"
+            )
 
-    # 6 KPIs Principales
-    k1, k2, k3, k4, k5, k6 = st.columns(6)
-    k1.metric("💪 CTL (Fitness)", f"{lat['ctl']:.1f}" if lat.get("ctl") is not None else "—", f"Ramp {lat['ramp_rate']:+.1f}" if lat.get("ramp_rate") is not None else None)
-    k2.metric("🔥 ATL (Fatiga)", f"{lat['atl']:.1f}" if lat.get("atl") is not None else "—")
-    tsb_val = lat.get("tsb")
-    tsb_tag = (
-        "Fresco" if (tsb_val is not None and tsb_val > 5)
-        else ("Óptimo" if (tsb_val is not None and tsb_val >= -10)
-        else ("Carga Alta" if (tsb_val is not None and tsb_val >= -25) else ("Sobrecarga" if tsb_val is not None else None)))
-    )
-    k3.metric("⚖️ TSB (Forma)", f"{tsb_val:+.1f}" if tsb_val is not None else "—", tsb_tag)
-    hrv_delta = f"Base 28d: {base['hrv_28d']:.0f}" if base.get("hrv_28d") is not None else None
-    k4.metric("💚 HRV", f"{lat['hrv']:.0f} ms" if lat.get("hrv") is not None else "—", hrv_delta)
-    rhr_delta = f"Base 28d: {base['rhr_28d']:.0f}" if base.get("rhr_28d") is not None else None
-    k5.metric("❤️ RHR (Reposo)", f"{lat['rhr']} lpm" if lat.get("rhr") is not None else "—", rhr_delta)
-    slp_delta = f"Score {lat['sleep_score']}/100" if lat.get("sleep_score") is not None else (f"Base {base['sleep_28d_h']:.1f}h" if base.get("sleep_28d_h") else None)
-    k6.metric("😴 Sueño", str(lat.get("sleep_str") or "—"), slp_delta)
+        k1, k2, k3, k4, k5, k6 = st.columns(6)
+        k1.metric("💪 CTL (Fitness)", f"{lat['ctl']:.1f}" if lat.get("ctl") is not None else "—", f"Ramp {lat['ramp_rate']:+.1f}" if lat.get("ramp_rate") is not None else None)
+        k2.metric("🔥 ATL (Fatiga)", f"{lat['atl']:.1f}" if lat.get("atl") is not None else "—")
+        tsb_val = lat.get("tsb")
+        tsb_tag = (
+            "Fresco" if (tsb_val is not None and tsb_val > 5)
+            else ("Óptimo" if (tsb_val is not None and tsb_val >= -10)
+            else ("Carga Alta" if (tsb_val is not None and tsb_val >= -25) else ("Sobrecarga" if tsb_val is not None else None)))
+        )
+        k3.metric("⚖️ TSB (Forma)", f"{tsb_val:+.1f}" if tsb_val is not None else "—", tsb_tag)
+        hrv_delta = f"Base 28d: {base['hrv_28d']:.0f}" if base.get("hrv_28d") is not None else None
+        k4.metric("💚 HRV", f"{lat['hrv']:.0f} ms" if lat.get("hrv") is not None else "—", hrv_delta)
+        rhr_delta = f"Base 28d: {base['rhr_28d']:.0f}" if base.get("rhr_28d") is not None else None
+        k5.metric("❤️ RHR (Reposo)", f"{lat['rhr']} lpm" if lat.get("rhr") is not None else "—", rhr_delta)
+        slp_delta = f"Score {lat['sleep_score']}/100" if lat.get("sleep_score") is not None else (f"Base {base['sleep_28d_h']:.1f}h" if base.get("sleep_28d_h") else None)
+        k6.metric("😴 Sueño", str(lat.get("sleep_str") or "—"), slp_delta)
 
-    # Sub-pestañas: Carga PMC | Recuperación | mFTP, Curva de Potencia y Zonas
+    # Sub-pestañas: Carga PMC | Recuperación | FTP, Curva de Potencia y Zonas
     t_pmc, t_rec, t_phys = st.tabs([
         "📈 Carga PMC (CTL / ATL / TSB)",
         "❤️ Salud y Recuperación (HRV · RHR · Sueño)",
-        "⚡ mFTP, Curva de Potencia y Zonas (W / FC)",
+        "⚡ FTP, Curva de Potencia y Zonas (W / FC)",
     ])
 
     with t_pmc:
@@ -510,9 +574,9 @@ def render_athlete_intervals_tab(
                 _build_pmc_figure(w_asc),
                 use_container_width=True,
                 theme=None,
-                config={"displayModeBar": False},
+                config=_PLOTLY_SCRUB_CONFIG,
             )
-            st.caption("Zonas TSB: 🟢 Frescura (+5 a +25) · 🔵 Transición (−10 a +5) · 🟡 Carga Óptima (−25 a −10) · 🔴 Riesgo Sobrecarga (< −25).")
+            st.caption("Desliza el dedo o cursor sobre la gráfica para ver Fitness (CTL), Fatiga (ATL) y Forma (TSB) por día. Zonas TSB: 🟢 Frescura (+5 a +25) · 🔵 Transición (−10 a +5) · 🟡 Carga Óptima (−25 a −10) · 🔴 Sobrecarga (< −25).")
         else:
             st.info("Sin registros recientes de CTL/ATL/TSB.")
 
@@ -531,7 +595,7 @@ def render_athlete_intervals_tab(
                 _build_recovery_figure(w_asc_r, base),
                 use_container_width=True,
                 theme=None,
-                config={"displayModeBar": False},
+                config=_PLOTLY_SCRUB_CONFIG,
             )
             with st.expander("📋 Ver Tabla Diaria de Salud y Carga", expanded=False):
                 tbl_rows = [
@@ -567,10 +631,10 @@ def render_athlete_intervals_tab(
 
             st.markdown("##### 🚴‍♂️ Perfil Fisiológico de Ciclismo")
             p1, p2, p3, p4, p5, p6 = st.columns(6)
-            mftp_wkg = f"{mftp_v / eff_w:.2f} W/kg" if (mftp_v and eff_w and eff_w > 25) else None
-            p1.metric("⚡ mFTP / eFTP", f"{mftp_v:.0f} W" if mftp_v else "—", mftp_wkg)
             ftp_wkg = f"{ftp_v / eff_w:.2f} W/kg" if (ftp_v and eff_w and eff_w > 25) else None
-            p2.metric("🎯 FTP Config.", f"{ftp_v:.0f} W" if ftp_v else "—", ftp_wkg)
+            p1.metric("🎯 FTP (Intervals.icu)", f"{ftp_v:.0f} W" if ftp_v else "—", ftp_wkg)
+            mftp_wkg = f"{mftp_v / eff_w:.2f} W/kg" if (mftp_v and eff_w and eff_w > 25) else None
+            p2.metric("⚡ mFTP / eFTP", f"{mftp_v:.0f} W" if mftp_v else "—", mftp_wkg)
             p3.metric("🔋 W' / FRC", f"{w_prime_j / 1000.0:.1f} kJ" if w_prime_j else "—")
             p4.metric("💥 Pmax", f"{pmax_v:.0f} W" if pmax_v else "—")
             p5.metric("❤️ LTHR (Umbral)", f"{lthr_v} lpm" if lthr_v else "—")
@@ -611,7 +675,7 @@ def render_athlete_intervals_tab(
                 active_mftp = mftp_v if "Ciclismo" in sel_cs else (snap.get("run_mftp") or snap.get("run_ftp"))
                 fig_mmp = _build_power_curve_figure(active_curves, unit_mode=unit_mode, mftp_w=active_mftp, weight_kg=eff_w)
                 if fig_mmp is not None:
-                    st.plotly_chart(fig_mmp, use_container_width=True, theme=None, config={"displayModeBar": False})
+                    st.plotly_chart(fig_mmp, use_container_width=True, theme=None, config=_PLOTLY_SCRUB_CONFIG)
 
                 # Tabla comparativa de récords clave (5s, 15s, 30s, 1m, 5m, 10m, 20m, 60m)
                 bm_by_dur: Dict[str, Dict[str, Any]] = {}

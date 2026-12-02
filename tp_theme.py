@@ -16,7 +16,7 @@ from datetime import date
 import html as _html
 from typing import Any, Dict, List, Optional
 
-THEME_VERSION = "2026-12-01-v3"
+THEME_VERSION = "2026-12-01-v4"
 
 
 _FONTS_LINK = (
@@ -343,6 +343,12 @@ div[data-testid="stDataFrame"] {{
     min-width: 0;
     line-height: 1.25;
 }}
+.tp-topbar-name-row {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}}
 .tp-topbar-name {{
     color: #FFFFFF;
     font-size: 1.08rem;
@@ -356,7 +362,7 @@ div[data-testid="stDataFrame"] {{
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    margin-top: 3px;
+    margin-top: 4px;
 }}
 .tp-chip-brand {{
     background: rgba(0, 238, 255, 0.14);
@@ -369,6 +375,15 @@ div[data-testid="stDataFrame"] {{
     letter-spacing: 0.6px;
     text-transform: uppercase;
 }}
+.tp-chip-dev {{
+    background: rgba(56, 189, 248, 0.10);
+    color: #BAE6FD;
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    font-size: 0.66rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+}}
 .tp-chip-race {{
     background: rgba(250, 204, 21, 0.12);
     color: #FDE047;
@@ -378,6 +393,42 @@ div[data-testid="stDataFrame"] {{
     padding: 2px 8px;
     border-radius: 999px;
     font-variant-numeric: tabular-nums;
+}}
+
+/* Fila única de Recuperación Hoy (HRV · FC Reposo · Sueño) + Umbral FTP */
+.tp-rec-ftp-row {{
+    display: grid;
+    grid-template-columns: minmax(0, 2.35fr) minmax(0, 1fr);
+    gap: 10px;
+    margin: 8px 0 14px 0;
+}}
+.tp-rec-items {{
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+}}
+.tp-rec-cell {{
+    background: rgba(7, 11, 18, 0.58);
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    border-radius: 10px;
+    padding: 8px 8px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}}
+.tp-rec-cell-lbl {{
+    color: var(--ax-muted);
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.45px;
+    text-transform: uppercase;
+}}
+.tp-rec-cell-val {{
+    font-family: var(--ax-font-display);
+    font-size: 1.08rem;
+    font-weight: 900;
+    line-height: 1.2;
+    margin-top: 3px;
 }}
 
 /* TrainingPeaks PMC Header Pills (Fitness · Fatigue · Form) */
@@ -537,6 +588,20 @@ div[data-testid="stDataFrame"] {{
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 8px;
         margin: 6px 0 12px 0;
+    }}
+    .tp-rec-ftp-row {{
+        grid-template-columns: 1fr;
+        gap: 8px;
+        margin: 6px 0 12px 0;
+    }}
+    .tp-rec-items {{
+        gap: 6px;
+    }}
+    .tp-rec-cell {{
+        padding: 7px 4px;
+    }}
+    .tp-rec-cell-val {{
+        font-size: 0.96rem;
     }}
     .tp-card {{
         padding: 10px 10px 9px 10px;
@@ -957,88 +1022,128 @@ div[data-testid="stDataEditor"] span {{
 #  3. COMPONENTES HTML REUTILIZABLES (ESTILO TRAININGPEAKS × ALPHAX)
 # ═════════════════════════════════════════════════════════════════════
 
+def _athlete_initials(name: str) -> str:
+    parts = [p for p in str(name or "").strip().split() if p]
+    if not parts:
+        return "AX"
+    if len(parts) == 1:
+        return parts[0][:2].upper()
+    return (parts[0][0] + parts[-1][0]).upper()
+
+
 def build_tp_athlete_topbar_html(
     athlete_name: str,
-    symbol_b64: str,
-    badge_html: str,
+    symbol_b64: str = "",
+    badge_html: str = "",
     intervals_latest: Optional[Dict[str, Any]] = None,
     intervals_linked: bool = False,
     goal_race_name: Optional[str] = None,
     goal_race_date: Optional[date] = None,
+    avatar_b64: Optional[str] = None,
+    device_name: str = "Garmin",
 ) -> str:
     """
     Cabecera estilo TrainingPeaks (Web + Móvil):
-      - Izquierda: Avatar AlphaX + Nombre + Tag Pro + Countdown a próxima carrera (si existe)
-      - Centro: Pills PMC en vivo (Fitness/CTL · Fatigue/ATL · Form/TSB) idénticos en lectura a TP
-      - Derecha: Estado de membresía AlphaX
+      - Izquierda: Foto de perfil del deportista (o iniciales) + Nombre + badge Activo al lado +
+        Tag ALPHAX PRO + Dispositivo (Garmin) + "Faltan X días para <objetivo principal>"
+      - Derecha: Pills PMC con colores exactos de TrainingPeaks:
+        Fitness/CTL en AZUL (+ Ramp Rate), Fatigue/ATL en FUCSIA, Form/TSB en AMARILLO.
     """
     lat = intervals_latest or {}
     ctl = lat.get("ctl")
     atl = lat.get("atl")
     tsb = lat.get("tsb")
+    ramp = lat.get("ramp_rate")
 
     ctl_txt = f"{float(ctl):.0f}" if ctl is not None else "--"
     atl_txt = f"{float(atl):.0f}" if atl is not None else "--"
     tsb_txt = f"{float(tsb):+.0f}" if tsb is not None else "--"
-    tsb_col, _, tsb_lbl = _tsb_semantic(tsb)
+    ramp_txt = f"Ramp {float(ramp):+.1f}" if ramp is not None else "Aptitud"
+    _, _, tsb_lbl = _tsb_semantic(tsb)
 
-    # Countdown de próxima carrera (muy querido en TrainingPeaks Home)
+    # Foto del deportista (o iniciales limpias, nunca el logo de AlphaX)
+    if avatar_b64 and str(avatar_b64).strip():
+        avatar_inner = (
+            f'<img src="data:image/jpeg;base64,{str(avatar_b64).strip()}" alt="{_e(athlete_name)}" '
+            'style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;">'
+        )
+    else:
+        initials = _athlete_initials(athlete_name)
+        avatar_inner = (
+            f'<span style="font-family:Outfit,sans-serif;font-size:0.95rem;font-weight:900;'
+            f'color:#00EEFF;letter-spacing:0.5px;">{_e(initials)}</span>'
+        )
+
+    # Dispositivo usado (nunca mostrar "Garmin inactivo")
+    dev_clean = (device_name or "Garmin").strip()
+    dev_chip = (
+        f'<span class="tp-chip-dev">⌚ Dispositivo: {_e(dev_clean)}</span>'
+        if intervals_linked
+        else '<span class="tp-chip-dev">⌚ Dispositivo: Conectar Garmin</span>'
+    )
+
+    # Countdown de objetivo principal
     race_chip = ""
     if goal_race_date:
         try:
             d_obj = goal_race_date if isinstance(goal_race_date, date) else date.fromisoformat(str(goal_race_date)[:10])
             days_left = (d_obj - date.today()).days
-            r_label = (goal_race_name or "Meta").strip()
-            if len(r_label) > 22:
-                r_label = r_label[:21] + "…"
-            if days_left > 0:
-                race_chip = f'<span class="tp-chip-race">🏁 {days_left}d · {_e(r_label)}</span>'
+            r_label = (goal_race_name or "").strip()
+            target_txt = r_label if r_label else "tu objetivo principal"
+            if len(target_txt) > 36:
+                target_txt = target_txt[:35] + "…"
+            if days_left > 1:
+                race_chip = f'<span class="tp-chip-race">🏁 Faltan {days_left} días para {_e(target_txt)}</span>'
+            elif days_left == 1:
+                race_chip = f'<span class="tp-chip-race">🏁 Falta 1 día para {_e(target_txt)}</span>'
             elif days_left == 0:
-                race_chip = f'<span class="tp-chip-race">🏁 HOY · {_e(r_label)}</span>'
+                race_chip = f'<span class="tp-chip-race">🏁 ¡HOY es {_e(target_txt)}!</span>'
         except Exception:
             race_chip = ""
-
-    sync_label = "Garmin Activo" if (intervals_linked and (ctl is not None or lat.get("hrv") is not None)) else "Portal Atleta"
+    elif goal_race_name and str(goal_race_name).strip():
+        r_label = str(goal_race_name).strip()
+        if len(r_label) > 34:
+            r_label = r_label[:33] + "…"
+        race_chip = f'<span class="tp-chip-race">🏁 Objetivo: {_e(r_label)}</span>'
 
     return f"""
 <div class="tp-topbar">
     <div class="tp-topbar-left">
         <div class="tp-avatar-wrap">
-            <div class="tp-avatar">
-                <img src="data:image/png;base64,{symbol_b64}" alt="AlphaX" style="width:24px;height:24px;object-fit:contain;">
+            <div class="tp-avatar" style="overflow:hidden;padding:0;">
+                {avatar_inner}
             </div>
             <span class="tp-avatar-dot"></span>
         </div>
         <div class="tp-topbar-meta">
-            <div class="tp-topbar-name">{_e(athlete_name)}</div>
+            <div class="tp-topbar-name-row">
+                <div class="tp-topbar-name">{_e(athlete_name)}</div>
+                {badge_html}
+            </div>
             <div class="tp-topbar-sub">
                 <span class="tp-chip-brand">⚡ ALPHAX PRO</span>
-                <span style="color:#94A3B8;font-size:0.70rem;font-weight:600;">{_e(sync_label)}</span>
+                {dev_chip}
                 {race_chip}
             </div>
         </div>
     </div>
 
     <div class="tp-pmc-strip" aria-label="Performance Management Chart">
-        <div class="tp-pmc-pill" style="border-top:2px solid #00EEFF;">
-            <div class="tp-pmc-lbl">Fitness · CTL</div>
-            <div class="tp-pmc-val" style="color:#00EEFF;">{ctl_txt}</div>
-            <div class="tp-pmc-sub" style="color:#7DD3FC;">Aptitud</div>
+        <div class="tp-pmc-pill" style="border-top:2.5px solid #2B8AEF;">
+            <div class="tp-pmc-lbl" style="color:#93C5FD;">Fitness · CTL</div>
+            <div class="tp-pmc-val" style="color:#38BDF8;">{ctl_txt}</div>
+            <div class="tp-pmc-sub" style="color:#7DD3FC;">{_e(ramp_txt)}</div>
         </div>
-        <div class="tp-pmc-pill" style="border-top:2px solid #F472B6;">
-            <div class="tp-pmc-lbl">Fatigue · ATL</div>
+        <div class="tp-pmc-pill" style="border-top:2.5px solid #EC4899;">
+            <div class="tp-pmc-lbl" style="color:#F9A8D4;">Fatigue · ATL</div>
             <div class="tp-pmc-val" style="color:#F472B6;">{atl_txt}</div>
             <div class="tp-pmc-sub" style="color:#F9A8D4;">Fatiga</div>
         </div>
-        <div class="tp-pmc-pill" style="border-top:2px solid {tsb_col};">
-            <div class="tp-pmc-lbl">Form · TSB</div>
-            <div class="tp-pmc-val" style="color:{tsb_col};">{tsb_txt}</div>
-            <div class="tp-pmc-sub" style="color:{tsb_col};">{_e(tsb_lbl)}</div>
+        <div class="tp-pmc-pill" style="border-top:2.5px solid #FACC15;">
+            <div class="tp-pmc-lbl" style="color:#FEF08A;">Form · TSB</div>
+            <div class="tp-pmc-val" style="color:#FACC15;">{tsb_txt}</div>
+            <div class="tp-pmc-sub" style="color:#FDE047;">{_e(tsb_lbl)}</div>
         </div>
-    </div>
-
-    <div style="flex-shrink:0;text-align:right;">
-        {badge_html}
     </div>
 </div>
 """
@@ -1049,124 +1154,91 @@ def build_tp_athlete_home_grid_html(
     intervals_latest: Optional[Dict[str, Any]] = None,
     intervals_snapshot: Optional[Dict[str, Any]] = None,
     intervals_alerts: Optional[List[Dict[str, Any]]] = None,
-    sleep_score_html: str = "--",
-    sleep_cat_txt: str = "Pendiente",
-    sleep_color: str = "#94A3B8",
-    sleep_bg: str = "rgba(148,163,184,0.12)",
-    sleep_date_txt: str = "Sin registros",
-    hb_val_html: str = "--",
-    blood_sub_txt: str = "Sin exámenes",
-    blood_date_txt: str = "Pendiente",
-    blood_has_alert: bool = False,
     lac_lt2_html: str = "--",
     lac_sub_txt: str = "Sin prueba",
     lac_date_txt: str = "Pendiente",
+    **_unused_kwargs: Any,
 ) -> str:
     """
-    4 tarjetas estilo TrainingPeaks Home (4 columnas Web / 2x2 Móvil):
-      1. Recuperación Garmin (HRV · RHR · Sueño nocturno)
-      2. Potencia / Umbral (mFTP Garmin o LT2 Lactato)
-      3. Analítica Sanguínea (Hemoglobina / Ferritina)
-      4. Sueño Clínico (ASSQ)
+    Resumen superior limpio (SIN Sangre y SIN Sueño ASSQ):
+      - Tarjeta 1 (una sola fila): Recuperación Hoy -> HRV (ms) · FC Reposo (lpm) · Sueño (horas)
+      - Tarjeta 2: Umbral FTP (prioriza FTP por defecto configurado en Intervals.icu `ride_ftp`)
     """
     lat = intervals_latest or {}
     snap = intervals_snapshot or {}
     alerts = intervals_alerts or []
 
-    # Card 1: Recuperación Garmin (HRV + RHR + Sueño)
+    # 1. Recuperación de hoy en una sola fila (HRV · FC Reposo · Sueño)
     hrv = lat.get("hrv")
     rhr = lat.get("rhr")
     slp_str = lat.get("sleep_str")
-    if hrv is not None or rhr is not None or (slp_str and slp_str != "—"):
-        if hrv is not None:
-            rec_main = f'{float(hrv):.0f} <span class="tp-kpi-unit">ms HRV</span>'
-        elif rhr is not None:
-            rec_main = f'{int(round(float(rhr)))} <span class="tp-kpi-unit">lpm RHR</span>'
-        else:
-            rec_main = f'{_e(slp_str)}'
-        sub_parts = []
-        if rhr is not None and hrv is not None:
-            sub_parts.append(f"RHR {int(round(float(rhr)))}")
-        if slp_str and slp_str != "—" and hrv is not None:
-            sub_parts.append(f"💤 {slp_str}")
-        rec_sub = " · ".join(sub_parts) if sub_parts else "Garmin Sync"
-        rec_date = lat.get("hrv_date") or lat.get("sleep_date") or lat.get("load_date") or "Hoy"
-        if alerts:
-            rec_accent = "linear-gradient(90deg, #FF4B4B, #F97316)"
-            rec_badge_col, rec_badge_bg = "#FF6B6B", "rgba(255, 75, 75, 0.16)"
-            rec_sub = f"🚨 {len(alerts)} alerta(s) · {rec_sub}"
-        else:
-            rec_accent = "linear-gradient(90deg, #22C55E, #00EEFF)"
-            rec_badge_col, rec_badge_bg = "#4ADE80", "rgba(34, 197, 94, 0.14)"
-    else:
-        rec_main = "--"
-        rec_sub = "Conecta Garmin / Intervals"
-        rec_date = "Sin sync"
-        rec_accent = "linear-gradient(90deg, #38BDF8, #00EEFF)"
-        rec_badge_col, rec_badge_bg = "#94A3B8", "rgba(148, 163, 184, 0.12)"
+    slp_sc = lat.get("sleep_score")
 
-    # Card 2: Potencia / Umbral (prioriza mFTP/eFTP si existe; complementa con LT2 lactato)
-    mftp = snap.get("ride_mftp") or snap.get("ride_eftp") or snap.get("ride_ftp")
-    wt = snap.get("ride_weight_kg")
-    if mftp and float(mftp) > 20:
-        pwr_title = "⚡ mFTP / UMBRAL"
-        pwr_main = f'{float(mftp):.0f} <span class="tp-kpi-unit">W</span>'
-        wkg_txt = f"{float(mftp)/float(wt):.2f} W/kg" if (wt and float(wt) > 25) else "Ciclismo"
-        if lac_lt2_html != "--":
-            pwr_sub = f"{wkg_txt} · LT2 OK"
-        else:
-            pwr_sub = wkg_txt
-        pwr_date = snap.get("synced_at") or lac_date_txt
+    hrv_txt = f"{float(hrv):.0f} <span class='tp-kpi-unit'>ms</span>" if hrv is not None else "--"
+    rhr_txt = f"{int(round(float(rhr)))} <span class='tp-kpi-unit'>lpm</span>" if rhr is not None else "--"
+    if slp_str and slp_str != "—":
+        slp_txt = f"{_e(slp_str)}" + (f" <span class='tp-kpi-unit'>({int(slp_sc)})</span>" if slp_sc is not None else "")
     else:
-        pwr_title = "⚡ UMBRAL LT2"
+        slp_txt = "--"
+
+    rec_date = lat.get("hrv_date") or lat.get("sleep_date") or lat.get("rhr_date") or "Hoy"
+    rec_accent = "linear-gradient(90deg, #FF4B4B, #F97316)" if alerts else "linear-gradient(90deg, #22C55E, #00EEFF)"
+    rec_tag = f"🚨 {len(alerts)} alerta(s)" if alerts else f"📅 {rec_date}"
+
+    # 2. Umbral FTP (USA EL FTP POR DEFECTO DE INTERVALS.ICU `ride_ftp`, NO mFTP)
+    ftp_default = snap.get("ride_ftp")
+    wt = snap.get("ride_weight_kg")
+    if ftp_default and float(ftp_default) > 20:
+        pwr_title = "⚡ UMBRAL FTP"
+        pwr_src = "INTERVALS.ICU"
+        pwr_main = f'{float(ftp_default):.0f} <span class="tp-kpi-unit">W</span>'
+        pwr_sub = f"{float(ftp_default)/float(wt):.2f} W/kg · FTP Default" if (wt and float(wt) > 25) else "FTP Default"
+        pwr_date = snap.get("synced_at") or ""
+    elif (snap.get("ride_eftp") or snap.get("ride_mftp")):
+        fallback_ftp = snap.get("ride_eftp") or snap.get("ride_mftp")
+        pwr_title = "⚡ UMBRAL FTP"
+        pwr_src = "INTERVALS.ICU"
+        pwr_main = f'{float(fallback_ftp):.0f} <span class="tp-kpi-unit">W</span>'
+        pwr_sub = f"{float(fallback_ftp)/float(wt):.2f} W/kg" if (wt and float(wt) > 25) else "Ciclismo"
+        pwr_date = snap.get("synced_at") or ""
+    else:
+        pwr_title = "⚡ UMBRAL FTP / LT2"
+        pwr_src = "LACTATO"
         pwr_main = lac_lt2_html
         pwr_sub = lac_sub_txt
         pwr_date = lac_date_txt
 
-    # Card 3: Sangre
-    bw_accent = "linear-gradient(90deg, #FF4B4B, #F97316)" if blood_has_alert else "linear-gradient(90deg, #F43F5E, #FB923C)"
-    bw_pill_col = "#FF6B6B" if blood_has_alert else "#FDA4AF"
-    bw_pill_bg = "rgba(255, 75, 75, 0.18)" if blood_has_alert else "rgba(244, 63, 94, 0.14)"
-
     return f"""
-<div class="tp-home-grid">
-    <div class="tp-card">
+<div class="tp-rec-ftp-row">
+    <div class="tp-card" style="min-height:96px;">
         <div class="tp-card-accent" style="background:{rec_accent};"></div>
-        <div class="tp-card-hdr"><span>⌚ RECUPERACIÓN</span><span>GARMIN</span></div>
-        <div class="tp-kpi-val">{rec_main}</div>
-        <div class="tp-card-foot">
-            <span class="tp-pill-tag" style="background:{rec_badge_bg};color:{rec_badge_col};">{_e(rec_sub)}</span>
-            <span class="tp-date-meta">{_e(rec_date)}</span>
+        <div class="tp-card-hdr">
+            <span>⌚ RECUPERACIÓN DE HOY</span>
+            <span>{_e(rec_tag)}</span>
+        </div>
+        <div class="tp-rec-items">
+            <div class="tp-rec-cell">
+                <div class="tp-rec-cell-lbl">HRV</div>
+                <div class="tp-rec-cell-val" style="color:#4ADE80;">{hrv_txt}</div>
+            </div>
+            <div class="tp-rec-cell">
+                <div class="tp-rec-cell-lbl">FC Reposo</div>
+                <div class="tp-rec-cell-val" style="color:#FB7185;">{rhr_txt}</div>
+            </div>
+            <div class="tp-rec-cell">
+                <div class="tp-rec-cell-lbl">Sueño</div>
+                <div class="tp-rec-cell-val" style="color:#38BDF8;">{slp_txt}</div>
+            </div>
         </div>
     </div>
 
-    <div class="tp-card">
+    <div class="tp-card" style="min-height:96px;">
         <div class="tp-card-accent" style="background:linear-gradient(90deg, #FACC15, #00EEFF);"></div>
-        <div class="tp-card-hdr"><span>{_e(pwr_title)}</span><span>ZONES</span></div>
-        <div class="tp-kpi-val" style="color:#FDE047;">{pwr_main}</div>
+        <div class="tp-card-hdr"><span>{_e(pwr_title)}</span><span>{_e(pwr_src)}</span></div>
+        <div class="tp-kpi-val" style="color:#FDE047;margin:8px 0 4px 0;">{pwr_main}</div>
         <div class="tp-card-foot">
             <span class="tp-pill-tag" style="background:rgba(250,204,21,0.14);color:#FDE047;">{_e(pwr_sub)}</span>
             <span class="tp-date-meta">{_e(pwr_date)}</span>
-        </div>
-    </div>
-
-    <div class="tp-card">
-        <div class="tp-card-accent" style="background:{bw_accent};"></div>
-        <div class="tp-card-hdr"><span>🩸 SANGRE</span><span>LAB</span></div>
-        <div class="tp-kpi-val">{hb_val_html}</div>
-        <div class="tp-card-foot">
-            <span class="tp-pill-tag" style="background:{bw_pill_bg};color:{bw_pill_col};">{_e(blood_sub_txt)}</span>
-            <span class="tp-date-meta">{_e(blood_date_txt)}</span>
-        </div>
-    </div>
-
-    <div class="tp-card">
-        <div class="tp-card-accent" style="background:linear-gradient(90deg, #00EEFF, #3B82F6);"></div>
-        <div class="tp-card-hdr"><span>💤 SUEÑO ASSQ</span><span>TEST</span></div>
-        <div class="tp-kpi-val" style="color:{sleep_color};">{sleep_score_html}</div>
-        <div class="tp-card-foot">
-            <span class="tp-pill-tag" style="background:{sleep_bg};color:{sleep_color};">{_e(sleep_cat_txt)}</span>
-            <span class="tp-date-meta">{_e(sleep_date_txt)}</span>
         </div>
     </div>
 </div>

@@ -213,7 +213,7 @@ def force_schema_update(db_engine):
 # Estilos TrainingPeaks Coach Edition × AlphaX (Web + Móvil)
 import importlib as _imp_tp_crm
 import tp_theme as _tp_crm_mod
-if getattr(_tp_crm_mod, "THEME_VERSION", "") != "2026-12-01-v3":
+if getattr(_tp_crm_mod, "THEME_VERSION", "") != "2026-12-01-v4":
     _tp_crm_mod = _imp_tp_crm.reload(_tp_crm_mod)
 css_styles = _tp_crm_mod.get_admin_tp_css()
 try:
@@ -2416,7 +2416,7 @@ elif page == "Analíticas AlphaX":
                 try:
                     import importlib as _imp_icu_an
                     import intervals_ui as _icu_ui_an
-                    if not hasattr(_icu_ui_an, "render_athlete_intervals_tab"):
+                    if getattr(_icu_ui_an, "UI_VERSION", "") != "2026-12-01-v2":
                         _icu_ui_an = _imp_icu_an.reload(_icu_ui_an)
                     _icu_ui_an.render_athlete_intervals_tab(
                         member_id=member_obj.id,

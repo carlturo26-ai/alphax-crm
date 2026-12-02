@@ -100,6 +100,7 @@ class Member(Base):
     birthday_email_last_year = Column(Integer, nullable=True)  # Último año en que se envió correo de cumpleaños
     intervals_id = Column(String, nullable=True, index=True)   # Athlete ID en Intervals.icu (ej. "i248201")
     intervals_api_key = Column(String, nullable=True)          # Opcional: API Key personal del atleta (si difiere del Coach)
+    avatar_b64 = Column(Text, nullable=True)                   # Foto de perfil del deportista (JPEG base64 220x220)
 
     transactions = relationship("Transaction", back_populates="member")
 
@@ -474,6 +475,7 @@ def init_db():
             ("birthday_email_last_year", "INTEGER"),
             ("intervals_id", "VARCHAR"),
             ("intervals_api_key", "VARCHAR"),
+            ("avatar_b64", "TEXT"),
         ],
         "bloodwork_records": [
             ("ck", "FLOAT"),
@@ -575,6 +577,21 @@ def init_db():
             pass
 
     
+def ensure_avatar_schema():
+    """Asegura de forma idempotente la columna members.avatar_b64 en SQLite o PostgreSQL."""
+    is_sqlite = DB_PATH.startswith("sqlite")
+    try:
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            if is_sqlite:
+                cols = {str(r[1]).lower() for r in conn.execute(text("PRAGMA table_info(members);")).fetchall()}
+                if "avatar_b64" not in cols:
+                    conn.execute(text("ALTER TABLE members ADD COLUMN avatar_b64 TEXT;"))
+            else:
+                conn.execute(text("ALTER TABLE members ADD COLUMN IF NOT EXISTS avatar_b64 TEXT;"))
+    except Exception:
+        pass
+
+
 def get_db():
     db = SessionLocal()
     try:

@@ -155,7 +155,7 @@ if st.query_params.get("app") != "atletas":
 # Estilos TrainingPeaks × AlphaX (Web Dashboard + Móvil PWA)
 import importlib as _imp_tp_ath
 import tp_theme as _tp_ath_mod
-if getattr(_tp_ath_mod, "THEME_VERSION", "") != "2026-12-01-v3":
+if getattr(_tp_ath_mod, "THEME_VERSION", "") != "2026-12-01-v4":
     _tp_ath_mod = _imp_tp_ath.reload(_tp_ath_mod)
 css_styles = _tp_ath_mod.get_athlete_tp_css()
 if hasattr(st, "html"):
@@ -302,26 +302,78 @@ def format_date_es(d):
     return str(d)
 
 # --- INTERFAZ DE USUARIO Y BANNER PRINCIPAL (ALPHAX PRO BRANDING) ---
-banner_html = f"""<div style="display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: 4px; margin-bottom: 16px;">
-<div style="display: flex; align-items: center; justify-content: center; gap: 14px; margin-bottom: 8px;">
-<img src="data:image/png;base64,{SIMBOLO_B64}" style="height: 52px; object-fit: contain; filter: drop-shadow(0 0 18px rgba(0, 238, 255, 0.75));">
-<img src="data:image/png;base64,{TEXTO_BLANCO_B64}" style="height: 32px; object-fit: contain; filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.8));">
+banner_html = f"""<div style="display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: 2px; margin-bottom: 12px;">
+<div style="display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 6px;">
+<img src="data:image/png;base64,{SIMBOLO_B64}" style="height: 40px; object-fit: contain; filter: drop-shadow(0 0 14px rgba(0, 238, 255, 0.6));">
+<img src="data:image/png;base64,{TEXTO_BLANCO_B64}" style="height: 26px; object-fit: contain;">
 </div>
-<div style="display: inline-flex; align-items: center; gap: 8px; background: rgba(0, 238, 255, 0.08); border: 1px solid rgba(0, 238, 255, 0.3); border-radius: 20px; padding: 4px 14px; margin-bottom: 6px;">
-<span style="display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #00EEFF; box-shadow: 0 0 8px #00EEFF;"></span>
-<span style="color: #00EEFF; font-size: 0.72rem; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase;">ENDURANCE COACHING & PHYSIOLOGY</span>
-</div>
-<h1 style='text-align: center; font-size: clamp(1.15rem, 3.8vw, 1.85rem); color: #FFFFFF; font-weight: 900; margin: 0; letter-spacing: -0.3px;'>
-⚡ BIENVENIDO A ALPHAX ENDURANCE COACHING APP ⚡
-</h1>
-<p style='text-align: center; color: #8E9BAE; font-size: 0.88rem; font-weight: 600; margin-top: 4px; margin-bottom: 0px;'>
-Portal de Monitoreo de Rendimiento, Fisiología y Recuperación del Atleta
+<p style='text-align: center; color: #94A3B8; font-size: 0.86rem; font-weight: 600; margin: 0;'>
+Portal de Monitoreo de Rendimiento, Fisiología y Recuperación
 </p>
 </div>"""
 if hasattr(st, "html"):
     st.html(banner_html)
 else:
     st.markdown(banner_html, unsafe_allow_html=True)
+
+
+def _save_athlete_avatar_photo(member_id: int, uploaded_file) -> tuple[bool, str]:
+    """Recorta a cuadrado 220x220 JPEG base64 y guarda en Member.avatar_b64."""
+    try:
+        import base64 as _b64
+        import io as _io
+        from PIL import Image, ImageOps
+        from database import ensure_avatar_schema
+
+        ensure_avatar_schema()
+        raw_bytes = uploaded_file.getvalue()
+        img = Image.open(_io.BytesIO(raw_bytes))
+        img = ImageOps.exif_transpose(img).convert("RGB")
+        img = ImageOps.fit(img, (220, 220), method=Image.Resampling.LANCZOS)
+        buf = _io.BytesIO()
+        img.save(buf, format="JPEG", quality=84, optimize=True)
+        b64_str = _b64.b64encode(buf.getvalue()).decode("ascii")
+        with SessionLocal() as s_av:
+            m_av = s_av.query(Member).filter(Member.id == int(member_id)).first()
+            if not m_av:
+                return False, "No se encontró el perfil del atleta."
+            m_av.avatar_b64 = b64_str
+            s_av.commit()
+        return True, "✅ Foto de perfil actualizada."
+    except Exception as e_av:
+        return False, f"No se pudo procesar la foto: {e_av}"
+
+
+def _render_avatar_uploader_panel(member_id: int, current_avatar_b64, key_prefix: str) -> None:
+    """Widget limpio para subir o quitar la foto de perfil del deportista."""
+    up_av = st.file_uploader(
+        "Sube tu foto de perfil (JPG o PNG):",
+        type=["jpg", "jpeg", "png", "webp"],
+        key=f"{key_prefix}_av_up_{member_id}",
+    )
+    c_av1, c_av2 = st.columns([1.4, 1.0])
+    with c_av1:
+        if up_av is not None:
+            if st.button("💾 Guardar Foto", type="primary", use_container_width=True, key=f"{key_prefix}_av_save_{member_id}"):
+                ok_av, msg_av = _save_athlete_avatar_photo(member_id, up_av)
+                if ok_av:
+                    st.toast(msg_av, icon="📷")
+                    st.rerun()
+                else:
+                    st.error(msg_av)
+    with c_av2:
+        if current_avatar_b64:
+            if st.button("🗑️ Quitar Foto", use_container_width=True, key=f"{key_prefix}_av_del_{member_id}"):
+                try:
+                    with SessionLocal() as s_av:
+                        m_av = s_av.query(Member).filter(Member.id == int(member_id)).first()
+                        if m_av:
+                            m_av.avatar_b64 = None
+                            s_av.commit()
+                    st.toast("Foto eliminada", icon="🗑️")
+                    st.rerun()
+                except Exception as e_del:
+                    st.error(f"Error al quitar foto: {e_del}")
 
 cookie_controller = CookieController()
 
@@ -735,7 +787,15 @@ if not st.session_state["athlete_user"]:
 else:
     atleta = st.session_state["athlete_user"]
     
+    # Asegurar columna de foto de perfil antes de consultar el socio
+    try:
+        from database import ensure_avatar_schema as _ensure_av_col
+        _ensure_av_col()
+    except Exception:
+        pass
+
     # REGLA ESTRICTA: Validar en tiempo real si el socio sigue activo en AlphaX
+    member_avatar_b64 = None
     with SessionLocal() as s_verif:
         m_check = s_verif.query(Member).filter(Member.name == atleta).first()
         if not m_check or not m_check.active:
@@ -755,6 +815,7 @@ else:
             member_gender = getattr(m_check, "gender", None) or "Hombre"
             member_goal_name = getattr(m_check, "athlete_goal", None)
             member_goal_date = getattr(m_check, "goal_race_date", None)
+            member_avatar_b64 = getattr(m_check, "avatar_b64", None)
             st.session_state["athlete_member_id"] = member_id
 
     # Mantener app=atletas sin exponer el nombre del deportista en la URL
@@ -764,15 +825,11 @@ else:
         st.query_params.pop("athlete", None)
 
     # Consultar datos más recientes para el Home Dashboard estilo TrainingPeaks
-    latest_sleep = None
-    latest_blood = None
     latest_lac = None
     icu_data = {"linked": False, "eval": {"latest": {}, "alerts": []}, "snapshot": None}
     if member_id:
         try:
             with SessionLocal() as s_hud:
-                latest_sleep = s_hud.query(SleepRecord).filter(SleepRecord.member_id == member_id).order_by(SleepRecord.date.desc(), SleepRecord.id.desc()).first()
-                latest_blood = s_hud.query(BloodworkRecord).filter(BloodworkRecord.member_id == member_id).order_by(BloodworkRecord.date.desc(), BloodworkRecord.id.desc()).first()
                 latest_lac = s_hud.query(LactateTest).filter(LactateTest.member_id == member_id).order_by(LactateTest.test_date.desc(), LactateTest.id.desc()).first()
         except Exception:
             pass
@@ -791,21 +848,22 @@ else:
     # ── ESTADO DE PAGO DE MENSUALIDAD (AL DÍA, PENDIENTE O CRÍTICO) ──
     pay_status = get_athlete_membership_status(member_id)
     if pay_status["status_level"] == "green":
-        badge_html = """<span style="background: rgba(34, 197, 94, 0.15); color: #4ADE80; border: 1px solid rgba(34, 197, 94, 0.45); font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px;">✅ Activo</span>"""
+        badge_html = """<span style="background: rgba(34, 197, 94, 0.15); color: #4ADE80; border: 1px solid rgba(34, 197, 94, 0.45); font-size: 0.70rem; font-weight: 800; padding: 3px 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px;">✅ Activo</span>"""
     elif pay_status["status_level"] == "yellow":
-        badge_html = """<span style="background: rgba(250, 204, 21, 0.16); color: #FDE047; border: 1px solid rgba(250, 204, 21, 0.55); font-size: 0.68rem; font-weight: 800; padding: 4px 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px;">⚠️ Pago Pendiente</span>"""
+        badge_html = """<span style="background: rgba(250, 204, 21, 0.16); color: #FDE047; border: 1px solid rgba(250, 204, 21, 0.55); font-size: 0.68rem; font-weight: 800; padding: 3px 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px;">⚠️ Pago Pendiente</span>"""
     else:
-        badge_html = """<span style="background: rgba(255, 75, 75, 0.20); color: #FF6B6B; border: 1px solid #FF4B4B; font-size: 0.68rem; font-weight: 800; padding: 4px 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px;">🚨 Pago Vencido</span>"""
+        badge_html = """<span style="background: rgba(255, 75, 75, 0.20); color: #FF6B6B; border: 1px solid #FF4B4B; font-size: 0.68rem; font-weight: 800; padding: 3px 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px;">🚨 Pago Vencido</span>"""
 
-    # ── CABECERA ESTILO TRAININGPEAKS (AVATAR + FITNESS/FATIGUE/FORM + META) ──
+    # ── CABECERA ESTILO TRAININGPEAKS (FOTO + NOMBRE/ACTIVO + CTL/ATL/TSB + META) ──
     prof_html = _tp_ath_mod.build_tp_athlete_topbar_html(
         athlete_name=atleta,
-        symbol_b64=SIMBOLO_B64,
         badge_html=badge_html,
         intervals_latest=icu_latest,
         intervals_linked=bool(icu_data.get("linked")),
         goal_race_name=member_goal_name,
         goal_race_date=member_goal_date,
+        avatar_b64=member_avatar_b64,
+        device_name="Garmin",
     )
     if hasattr(st, "html"):
         st.html(prof_html)
@@ -819,8 +877,15 @@ else:
             st.html(al_banner)
         else:
             st.markdown(al_banner, unsafe_allow_html=True)
-        
-    col_sync, col_logout = st.columns([1, 1])
+
+    col_photo, col_sync, col_logout = st.columns([1.15, 1.15, 0.85])
+    with col_photo:
+        if hasattr(st, "popover"):
+            with st.popover("📷 Mi Foto", use_container_width=True):
+                _render_avatar_uploader_panel(member_id, member_avatar_b64, key_prefix="top_pop")
+        else:
+            with st.expander("📷 Mi Foto", expanded=False):
+                _render_avatar_uploader_panel(member_id, member_avatar_b64, key_prefix="top_exp")
     with col_sync:
         if st.button("🔄 Refrescar", key="sync_btn", use_container_width=True, help="Refresca y sincroniza la última versión en tu teléfono"):
             st.cache_data.clear()
@@ -904,60 +969,7 @@ else:
         st.success(st.session_state["last_score"])
         st.session_state["last_score"] = None
 
-    # ── TRAININGPEAKS-STYLE PHYSIOLOGICAL SNAPSHOT HUD (3 CARDS) ──────
-    # 1. Datos Sueño
-    if latest_sleep:
-        s_val = latest_sleep.sds_score
-        sleep_score_txt = f"{s_val}<span style='font-size:0.75rem; color:#8E9BAE;'>/17</span>"
-        if s_val <= 4:
-            sleep_cat_txt = "🟢 Óptimo"
-            sleep_color = "#00FF88"
-            sleep_bg = "rgba(0, 255, 136, 0.12)"
-        elif s_val <= 7:
-            sleep_cat_txt = "🔵 Leve"
-            sleep_color = "#00EEFF"
-            sleep_bg = "rgba(0, 238, 255, 0.12)"
-        elif s_val <= 10:
-            sleep_cat_txt = "🟠 Moderado"
-            sleep_color = "#FFAA00"
-            sleep_bg = "rgba(255, 170, 0, 0.12)"
-        else:
-            sleep_cat_txt = "🔴 Severo"
-            sleep_color = "#FF3355"
-            sleep_bg = "rgba(255, 51, 85, 0.12)"
-        sleep_date_txt = format_date_es(latest_sleep.date)
-    else:
-        sleep_score_txt = "--"
-        sleep_cat_txt = "Pendiente"
-        sleep_color = "#8E9BAE"
-        sleep_bg = "rgba(142, 155, 174, 0.1)"
-        sleep_date_txt = "Sin registros"
-
-    # 2. Datos Hemograma
-    if latest_blood:
-        from bloodwork_service import count_record_markers as _count_bw_hud
-        bw_cnt_hud = _count_bw_hud(latest_blood)
-        if latest_blood.hemoglobin:
-            hb_val_txt = f"{latest_blood.hemoglobin:.1f}<span style='font-size:0.7rem; color:#8E9BAE;'> g/dL</span>"
-            if latest_blood.ferritin:
-                blood_sub_txt = f"Ferritina: {latest_blood.ferritin:.0f}"
-            elif latest_blood.hematocrit:
-                blood_sub_txt = f"Hto: {latest_blood.hematocrit:.1f}%"
-            else:
-                blood_sub_txt = f"{bw_cnt_hud}/16 marcadores"
-        elif latest_blood.ferritin:
-            hb_val_txt = f"{latest_blood.ferritin:.0f}<span style='font-size:0.7rem; color:#8E9BAE;'> ng/mL</span>"
-            blood_sub_txt = f"Ferritina ({bw_cnt_hud}/16)"
-        else:
-            hb_val_txt = f"{bw_cnt_hud}<span style='font-size:0.7rem; color:#8E9BAE;'>/16</span>"
-            blood_sub_txt = "Biomarcadores"
-        blood_date_txt = format_date_es(latest_blood.date)
-    else:
-        hb_val_txt = "--"
-        blood_sub_txt = "Sin exámenes"
-        blood_date_txt = "Pendiente"
-
-    # 3. Datos Lactato
+    # ── RESUMEN SUPERIOR TRAININGPEAKS: RECUPERACIÓN HOY (1 FILA) + UMBRAL FTP DEFAULT ──
     if latest_lac:
         if latest_lac.lt2_power:
             lac_lt2_txt = f"{latest_lac.lt2_power:.0f}<span style='font-size:0.75rem; color:#FFD700;'> W</span>"
@@ -978,30 +990,10 @@ else:
         lac_sub_txt = "Sin prueba"
         lac_date_txt = "Pendiente"
 
-    # Evaluar si el hemograma más reciente tiene alertas clínicas
-    blood_has_alert = False
-    if latest_blood:
-        try:
-            _bw_al = get_clinical_alerts(latest_blood, member_gender)
-            blood_has_alert = bool(_bw_al)
-            if blood_has_alert:
-                blood_sub_txt = f"🚨 {len(_bw_al)} alerta(s) · {blood_sub_txt}"
-        except Exception:
-            pass
-
     hud_html = _tp_ath_mod.build_tp_athlete_home_grid_html(
         intervals_latest=icu_latest,
         intervals_snapshot=icu_snapshot,
         intervals_alerts=icu_alerts,
-        sleep_score_html=sleep_score_txt,
-        sleep_cat_txt=sleep_cat_txt,
-        sleep_color=sleep_color,
-        sleep_bg=sleep_bg,
-        sleep_date_txt=sleep_date_txt,
-        hb_val_html=hb_val_txt,
-        blood_sub_txt=blood_sub_txt,
-        blood_date_txt=blood_date_txt,
-        blood_has_alert=blood_has_alert,
         lac_lt2_html=lac_lt2_txt,
         lac_sub_txt=lac_sub_txt,
         lac_date_txt=lac_date_txt,
@@ -1097,7 +1089,7 @@ else:
         try:
             import importlib as _imp_icu_p
             import intervals_ui as _icu_ui_p
-            if not hasattr(_icu_ui_p, "render_athlete_intervals_tab"):
+            if getattr(_icu_ui_p, "UI_VERSION", "") != "2026-12-01-v2":
                 _icu_ui_p = _imp_icu_p.reload(_icu_ui_p)
             if member_id:
                 _icu_ui_p.render_athlete_intervals_tab(
@@ -1112,10 +1104,13 @@ else:
             st.warning(f"No se pudo cargar tu panel de Garmin / Intervals.icu: {e_icu_p}")
 
     # ══════════════════════════════════════════════════════════════════
-    #  PESTAÑA 3: MI PERFIL COMPLETO (DATOS PARA WOLFY Y CLUB ALPHAX)
+    #  PESTAÑA 3: MI PERFIL COMPLETO (FOTO + DATOS PARA WOLFY Y CLUB)
     # ══════════════════════════════════════════════════════════════════
     with tab_prof:
         st.markdown("<h3 style='text-align: center; color: #00EEFF; font-weight: 900;'>👤 MI FICHA COMPLETA DE DEPORTISTA ALPHAX</h3>", unsafe_allow_html=True)
+        if member_id:
+            with st.expander("📷 Foto de Perfil del Deportista", expanded=not bool(member_avatar_b64)):
+                _render_avatar_uploader_panel(member_id, member_avatar_b64, key_prefix="prof_tab")
         st.caption(
             "Mantén actualizados tus datos personales, estatura, peso, altitud, ciudad, correo electrónico y todas tus disciplinas deportivas de interés para que Wolfy AI Coach y tu entrenador personalicen al máximo tu preparación."
         )
