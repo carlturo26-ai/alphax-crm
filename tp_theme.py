@@ -16,7 +16,7 @@ from datetime import date
 import html as _html
 from typing import Any, Dict, List, Optional
 
-THEME_VERSION = "2026-12-02-v6"
+THEME_VERSION = "2026-12-02-v7"
 
 
 _FONTS_LINK = (
@@ -878,6 +878,61 @@ div[data-baseweb="tab-list"] {{
     -webkit-overflow-scrolling: touch !important;
     scrollbar-width: none !important;
     margin-bottom: 12px !important;
+}}
+/* Sub-navegación persistente de Contabilidad (Resumen | Pagos | Gastos) */
+.st-key-contabilidad_subtab div[role="radiogroup"] {{
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+    padding: 6px !important;
+    background: var(--ax-surface) !important;
+    border: 1px solid var(--ax-border) !important;
+    border-radius: 12px !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
+    margin-bottom: 14px !important;
+}}
+.st-key-contabilidad_subtab div[role="radiogroup"]::-webkit-scrollbar {{ display: none !important; }}
+.st-key-contabilidad_subtab div[role="radiogroup"] label {{
+    margin: 0 !important;
+    padding: 9px 16px !important;
+    min-height: 42px !important;
+    border-radius: 9px !important;
+    border: 1px solid transparent !important;
+    flex: 1 0 auto !important;
+    justify-content: center !important;
+    align-items: center !important;
+    cursor: pointer !important;
+    transition: background 0.16s ease, border-color 0.16s ease !important;
+}}
+.st-key-contabilidad_subtab div[role="radiogroup"] label > div:first-child {{
+    display: none !important;
+}}
+.st-key-contabilidad_subtab div[role="radiogroup"] label p {{
+    font-family: var(--ax-font-display) !important;
+    font-size: 0.90rem !important;
+    font-weight: 700 !important;
+    color: var(--ax-muted) !important;
+    white-space: nowrap !important;
+    margin: 0 !important;
+}}
+.st-key-contabilidad_subtab div[role="radiogroup"] label:hover {{
+    background: rgba(148, 163, 184, 0.09) !important;
+}}
+.st-key-contabilidad_subtab div[role="radiogroup"] label:hover p {{
+    color: #F8FAFC !important;
+}}
+.st-key-contabilidad_subtab div[role="radiogroup"] label[data-checked="true"],
+.st-key-contabilidad_subtab div[role="radiogroup"] label:has(input:checked) {{
+    background: rgba(0, 238, 255, 0.14) !important;
+    border: 1px solid rgba(0, 238, 255, 0.45) !important;
+    box-shadow: inset 0 -2px 0 #00EEFF !important;
+}}
+.st-key-contabilidad_subtab div[role="radiogroup"] label[data-checked="true"] p,
+.st-key-contabilidad_subtab div[role="radiogroup"] label:has(input:checked) p {{
+    color: var(--ax-cyan) !important;
+    font-weight: 800 !important;
 }}
 div[data-baseweb="tab-list"]::-webkit-scrollbar {{ display: none !important; }}
 button[data-baseweb="tab"] {{

@@ -213,7 +213,7 @@ def force_schema_update(db_engine):
 # Estilos TrainingPeaks Coach Edition × AlphaX (Web + Móvil)
 import importlib as _imp_tp_crm
 import tp_theme as _tp_crm_mod
-if getattr(_tp_crm_mod, "THEME_VERSION", "") != "2026-12-02-v6":
+if getattr(_tp_crm_mod, "THEME_VERSION", "") != "2026-12-02-v7":
     _tp_crm_mod = _imp_tp_crm.reload(_tp_crm_mod)
 css_styles = _tp_crm_mod.get_admin_tp_css()
 try:
@@ -371,11 +371,12 @@ _CRM_NAV_TO_SLUG = {
     "🏁 Estrategias de Carrera": "estrategias",
     "Wolfy AI Coach": "wolfy",
     "Contabilidad": "contabilidad",
-    "Novedades/Pagos": "pagos",
-    "Gastos": "gastos",
     "Configuración": "config",
 }
 _CRM_SLUG_TO_NAV = {v: k for k, v in _CRM_NAV_TO_SLUG.items()}
+# Compatibilidad con enlaces anteriores (?sec=pagos / ?sec=gastos -> Contabilidad)
+_CRM_SLUG_TO_NAV["pagos"] = "Contabilidad"
+_CRM_SLUG_TO_NAV["gastos"] = "Contabilidad"
 
 
 # Sidebar (TrainingPeaks Coach Edition × AlphaX)
@@ -409,8 +410,6 @@ with st.sidebar:
         "🏁 Estrategias de Carrera",
         "Wolfy AI Coach",
         "Contabilidad",
-        "Novedades/Pagos",
-        "Gastos",
         "Configuración",
     ]
     _nav_labels = {
@@ -420,8 +419,6 @@ with st.sidebar:
         "🏁 Estrategias de Carrera": "🏁  Planes de Carrera",
         "Wolfy AI Coach": "🐺  Wolfy AI Coach",
         "Contabilidad": "💰  Contabilidad",
-        "Novedades/Pagos": "💳  Pagos y Mensualidades",
-        "Gastos": "💸  Gastos del Club",
         "Configuración": "⚙️  Configuración y APIs",
     }
     # Restaurar la pestaña activa desde la URL tras una reconexión o inactividad
@@ -429,6 +426,8 @@ with st.sidebar:
         _qp_sec = str(st.query_params.get("sec", "") or "").strip().lower()
         if _qp_sec in _CRM_SLUG_TO_NAV:
             st.session_state["crm_nav_radio"] = _CRM_SLUG_TO_NAV[_qp_sec]
+            if _qp_sec in ("pagos", "gastos") and "contabilidad_subtab" not in st.session_state:
+                st.session_state["contabilidad_subtab"] = _qp_sec
 
     target_nav = st.session_state.get("crm_nav_radio", "Dashboard")
     if target_nav not in nav_options:
@@ -450,6 +449,8 @@ with st.sidebar:
             st.query_params.pop("sub", None)
         if _cur_sec_slug != "analiticas":
             st.query_params.pop("ath", None)
+        if _cur_sec_slug != "contabilidad":
+            st.query_params.pop("ctab", None)
 
     # Acceso rápido a enlaces de la App de Atletas desde el sidebar
     render_athlete_links_box(title="📲 App de Atletas (Web/Móvil)", expanded=False, key_prefix="sb_links")
@@ -461,9 +462,7 @@ _crm_page_meta = {
     "Analíticas AlphaX": ("📈 Analíticas, Carga PMC y Salud", "Hemogramas, lactato, sueño ASSQ y Garmin / Intervals.icu"),
     "🏁 Estrategias de Carrera": ("🏁 Estrategias de Carrera", "Pacing, nutrición, perfiles de altimetría y exportación Garmin FIT"),
     "Wolfy AI Coach": ("🐺 Wolfy AI Coach", "Asistente inteligente con contexto fisiológico y clínico completo"),
-    "Contabilidad": ("💰 Contabilidad y Finanzas del Club", "Ingresos, gastos, resultado neto, cierres anuales y control de deudores"),
-    "Novedades/Pagos": ("💳 Pagos y Mensualidades", "Control mensual multi-año, recaudos y estado de socios"),
-    "Gastos": ("💸 Gastos Operativos", "Registro y clasificación contable de egresos del club"),
+    "Contabilidad": ("💰 Contabilidad y Finanzas del Club", "Resumen contable, pagos y mensualidades, gastos operativos, cierres anuales y deudores"),
     "Configuración": ("⚙️ Configuración e Integraciones", "Garmin / Intervals.icu Coach API, seguridad y respaldos"),
 }
 _pt_title, _pt_sub = _crm_page_meta.get(page, (str(page), ""))
@@ -472,6 +471,32 @@ try:
     st.html(_crm_tb_html)
 except AttributeError:
     st.markdown(_crm_tb_html, unsafe_allow_html=True)
+
+# Sub-navegación persistente de Contabilidad (Resumen | Pagos y Mensualidades | Gastos)
+_active_cont_subtab = "resumen"
+if page == "Contabilidad":
+    _cont_tab_keys = ["resumen", "pagos", "gastos"]
+    _cont_tab_labels = {
+        "resumen": "📊 Resumen y Cierre Anual",
+        "pagos": "💳 Pagos y Mensualidades",
+        "gastos": "💸 Gastos del Club",
+    }
+    if "contabilidad_subtab" not in st.session_state:
+        _qp_ctab = str(st.query_params.get("ctab", "") or "").strip().lower()
+        st.session_state["contabilidad_subtab"] = _qp_ctab if _qp_ctab in _cont_tab_keys else "resumen"
+    elif st.session_state["contabilidad_subtab"] not in _cont_tab_keys:
+        st.session_state["contabilidad_subtab"] = "resumen"
+
+    _active_cont_subtab = st.radio(
+        "Módulo de Contabilidad",
+        _cont_tab_keys,
+        horizontal=True,
+        format_func=lambda k: _cont_tab_labels.get(k, k),
+        key="contabilidad_subtab",
+        label_visibility="collapsed",
+    )
+    if st.query_params.get("ctab") != _active_cont_subtab:
+        st.query_params["ctab"] = _active_cont_subtab
 
 with st.sidebar:
     st.markdown("---")
@@ -930,8 +955,8 @@ if page == "Dashboard":
     session.close()
 
 
-# --- PAGE: CONTABILIDAD (100% FINANCIERO: INGRESOS, GASTOS, CIERRE ANUAL Y DEUDORES) ---
-elif page == "Contabilidad":
+# --- PAGE: CONTABILIDAD · RESUMEN Y CIERRE ANUAL ---
+elif page == "Contabilidad" and _active_cont_subtab == "resumen":
     from annual_finance_report import (
         MONTHS_ORDER as _FIN_MONTHS,
         build_annual_closing_report,
@@ -1690,8 +1715,8 @@ elif page == "Socios":
         
     session.close()
 
-# --- PAGE: NOVEDADES/PAGOS ---
-elif page == "Novedades/Pagos":
+# --- PAGE: CONTABILIDAD · PAGOS Y MENSUALIDADES ---
+elif page == "Contabilidad" and _active_cont_subtab == "pagos":
     from annual_finance_report import MONTHS_ORDER as _PAY_MONTHS, colombia_today as _pay_today
 
     st.header("💰 Registrar Pago")
@@ -1945,8 +1970,8 @@ elif page == "Novedades/Pagos":
             
     session.close()
 
-# --- PAGE: GASTOS ---
-elif page == "Gastos":
+# --- PAGE: CONTABILIDAD · GASTOS DEL CLUB ---
+elif page == "Contabilidad" and _active_cont_subtab == "gastos":
     from database import Expense
     from annual_finance_report import colombia_today as _exp_today
     st.header("📉 Gestión de Gastos")
