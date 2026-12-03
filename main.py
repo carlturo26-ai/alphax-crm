@@ -370,6 +370,7 @@ _CRM_NAV_TO_SLUG = {
     "Analíticas AlphaX": "analiticas",
     "🏁 Estrategias de Carrera": "estrategias",
     "Wolfy AI Coach": "wolfy",
+    "Contabilidad": "contabilidad",
     "Novedades/Pagos": "pagos",
     "Gastos": "gastos",
     "Configuración": "config",
@@ -407,6 +408,7 @@ with st.sidebar:
         "Analíticas AlphaX",
         "🏁 Estrategias de Carrera",
         "Wolfy AI Coach",
+        "Contabilidad",
         "Novedades/Pagos",
         "Gastos",
         "Configuración",
@@ -417,6 +419,7 @@ with st.sidebar:
         "Analíticas AlphaX": "📈  Analíticas y Garmin",
         "🏁 Estrategias de Carrera": "🏁  Planes de Carrera",
         "Wolfy AI Coach": "🐺  Wolfy AI Coach",
+        "Contabilidad": "💰  Contabilidad",
         "Novedades/Pagos": "💳  Pagos y Mensualidades",
         "Gastos": "💸  Gastos del Club",
         "Configuración": "⚙️  Configuración y APIs",
@@ -453,11 +456,12 @@ with st.sidebar:
 
 # Barra superior estilo TrainingPeaks Coach Edition
 _crm_page_meta = {
-    "Dashboard": ("🏠 Panel Principal del Club", "Resumen financiero, alertas clínicas, sueño y recuperación Garmin"),
+    "Dashboard": ("🏠 Home · Centro de Monitoreo", "Alertas clínicas, sueño, recuperación Garmin y nuevos datos o documentos de deportistas"),
     "Socios": ("👥 Gestión de Atletas y Socios", "Directorio activo, fichas biométricas, estado y vinculación"),
     "Analíticas AlphaX": ("📈 Analíticas, Carga PMC y Salud", "Hemogramas, lactato, sueño ASSQ y Garmin / Intervals.icu"),
     "🏁 Estrategias de Carrera": ("🏁 Estrategias de Carrera", "Pacing, nutrición, perfiles de altimetría y exportación Garmin FIT"),
     "Wolfy AI Coach": ("🐺 Wolfy AI Coach", "Asistente inteligente con contexto fisiológico y clínico completo"),
+    "Contabilidad": ("💰 Contabilidad y Finanzas del Club", "Ingresos, gastos, resultado neto, cierres anuales y control de deudores"),
     "Novedades/Pagos": ("💳 Pagos y Mensualidades", "Control mensual multi-año, recaudos y estado de socios"),
     "Gastos": ("💸 Gastos Operativos", "Registro y clasificación contable de egresos del club"),
     "Configuración": ("⚙️ Configuración e Integraciones", "Garmin / Intervals.icu Coach API, seguridad y respaldos"),
@@ -492,117 +496,55 @@ with st.sidebar:
                      msg = import_excel_data(temp_path)
                      st.success(msg)
 
-# --- PAGE: DASHBOARD ---
+# --- PAGE: DASHBOARD (100% DEPORTIVO: ALERTAS, DOCUMENTOS Y NUEVOS DATOS DE ATLETAS) ---
 if page == "Dashboard":
-    from annual_finance_report import (
-        MONTHS_ORDER as _FIN_MONTHS,
-        build_annual_closing_report,
-        build_yearly_comparison,
-        calc_allocated_expense,
-        calc_allocated_income,
-        colombia_now,
-        colombia_today,
-        export_annual_report_excel,
-        get_available_years,
-    )
-
     session = SessionLocal()
-    now_col = colombia_now()
-    today_col = now_col.date()
-    groups = ["Todos"] + [r[0] for r in session.query(Member.group).distinct().all() if r[0]]
-
-    # Cargar movimientos pagados y gastos una sola vez para KPIs, gráficos y cierre anual
     try:
-        all_txs_db = session.query(Transaction).filter(Transaction.status == 'PAID').all()
-        all_expenses_db = session.query(Expense).all()
-        _db_ok_fin = True
-    except Exception as e_mig:
+        active_athletes_cnt = session.query(Member).filter(Member.active == True).count()
+    except Exception:
         session.rollback()
-        all_txs_db = []
-        all_expenses_db = []
-        _db_ok_fin = False
-        st.error("⚠️ Actualización Requerida en Pagos/Gastos: Selecciona el botón de mantenimiento abajo.")
-        st.markdown("---")
-        st.subheader("🔧 Herramientas de Mantenimiento Rápido")
-        if st.button("🛠️ FORZAR ACTUALIZACIÓN DE TABLAS"):
-            try:
-                force_schema_update(engine)
-                st.success("✅ Tablas reparadas en la nube. ¡Recarga la página (F5)!")
-            except Exception as e_mig_2:
-                st.error(f"Error forzando actualización: {e_mig_2}")
+        active_athletes_cnt = 0
 
-    avail_years = get_available_years(all_txs_db, all_expenses_db)
-    year_filter_opts = [str(y) for y in avail_years] + ["📊 Histórico (Todos los Años)"]
-    default_yr_str = str(today_col.year)
-    default_yr_idx = year_filter_opts.index(default_yr_str) if default_yr_str in year_filter_opts else 0
-
-    col_hdr_yr, col_hdr_grp = st.columns([1, 1.3])
-    with col_hdr_yr:
-        selected_year_lbl = st.selectbox(
-            "📅 Año Fiscal:",
-            year_filter_opts,
-            index=default_yr_idx,
-            key="dash_selected_year",
-        )
-    with col_hdr_grp:
-        selected_group = st.selectbox("Filtrar por Grupo:", groups, key="dash_selected_group")
-
-    selected_year = int(selected_year_lbl) if selected_year_lbl.isdigit() else None
-    header_year_txt = str(selected_year) if selected_year is not None else "Histórico Multi-Año"
-    st.header(f"📊 Resumen del Club ({header_year_txt})")
-
-    member_query = session.query(Member).filter(Member.active == True)
-    if selected_group != "Todos":
-        member_query = member_query.filter(Member.group == selected_group)
-
-    months_order = list(_FIN_MONTHS)
-    annual_report = build_annual_closing_report(
-        all_txs=all_txs_db,
-        all_expenses=all_expenses_db,
-        target_year=selected_year,
-        selected_group=selected_group,
-    )
-    yearly_comp_rows = build_yearly_comparison(
-        all_txs=all_txs_db,
-        all_expenses=all_expenses_db,
-        selected_group=selected_group,
-    )
-    rep_sum = annual_report["summary"]
-    total_income = rep_sum["total_income"]
-    total_expenses = rep_sum["total_expenses"]
-    net_profit = rep_sum["net_profit"]
-
-    # Subconjunto de transacciones y gastos filtrados por año para los gráficos mensuales
-    if selected_year is not None:
-        all_txs = [t for t in all_txs_db if (t.year or today_col.year) == selected_year]
-        all_expenses_filtered = [
-            e for e in all_expenses_db
-            if (e.date.year if (hasattr(e, "date") and e.date) else today_col.year) == selected_year
-        ]
-    else:
-        all_txs = all_txs_db
-        all_expenses_filtered = all_expenses_db
-    
+    # Contadores rápidos deportivos (Hemogramas con alerta, Sueño con alerta, Garmin con alerta)
+    _bw_alert_cnt = 0
+    _slp_alert_cnt = 0
+    _icu_alert_cnt = 0
     try:
-        member_count = member_query.count()
-    except Exception as e_mem:
+        import importlib as _imp_bw_k
+        import bloodwork_constants as _bw_c_k
+        if not hasattr(_bw_c_k, "get_clinical_alerts"):
+            _bw_c_k = _imp_bw_k.reload(_bw_c_k)
+        for _rb in session.query(BloodworkRecord).order_by(BloodworkRecord.created_at.desc(), BloodworkRecord.id.desc()).limit(10).all():
+            _g = getattr(_rb.member, "gender", None) or "Hombre" if _rb.member else "Hombre"
+            if _bw_c_k.get_clinical_alerts(_rb, gender=_g):
+                _bw_alert_cnt += 1
+    except Exception:
         session.rollback()
-        st.error(f"⚠️ Necesitas actualizar la base de datos para usar WhatsApp.")
-        member_count = 0
-        if st.button("🛠️ TOCAR AQUÍ PARA HABILITAR WHATSAPP", type="primary", key="fix_members"):
-             try:
-                force_schema_update(engine)
-                st.success("✅ ¡Actualizado! Recargando...")
-                session.close(); st.rerun()
-             except Exception as e:
-                st.error(str(e))
-    
-    # Metrics Layout
+
+    try:
+        _seen_s = set()
+        for _sr in session.query(SleepRecord).join(Member).order_by(SleepRecord.date.desc(), SleepRecord.id.desc()).limit(100).all():
+            if _sr.member_id and _sr.member_id not in _seen_s:
+                _seen_s.add(_sr.member_id)
+                if (_sr.sds_score or 0) >= 8:
+                    _slp_alert_cnt += 1
+                if len(_seen_s) >= 10:
+                    break
+    except Exception:
+        session.rollback()
+
+    try:
+        import intervals_service as _icu_k_svc
+        _icu_ov_k = _icu_k_svc.get_dashboard_intervals_overview() or []
+        _icu_alert_cnt = sum(1 for _row in _icu_ov_k if _row.get("alerts"))
+    except Exception:
+        pass
+
     col1, col2, col3, col4 = st.columns(4)
-    col1.metric("Ingresos", f"${total_income:,.0f}")
-    col2.metric("Gastos", f"${total_expenses:,.0f}", delta=-total_expenses, delta_color="inverse")
-    col3.metric("Resultado Neto", f"${net_profit:,.0f}")
-    col4.metric("Socios", member_count)
+    col1.metric("👥 Atletas Activos", active_athletes_cnt)
+    col2.metric("🩸 Alertas Hemogramas", _bw_alert_cnt, "Últimos 10 subidos" if _bw_alert_cnt else "Sin alertas", delta_color="inverse" if _bw_alert_cnt else "normal")
+    col3.metric("😴 Alertas Sueño (ASSQ)", _slp_alert_cnt, "SDS ≥ 8 (Últ. 10)" if _slp_alert_cnt else "Sin alertas", delta_color="inverse" if _slp_alert_cnt else "normal")
+    col4.metric("⌚ Alertas Garmin / Carga", _icu_alert_cnt, "Recuperación / Fatiga" if _icu_alert_cnt else "Todo OK", delta_color="inverse" if _icu_alert_cnt else "normal")
 
     # --- CUMPLEAÑOS DEL CLUB (ENVÍO AUTOMÁTICO + RECORDATORIO PRÓXIMOS 15 DÍAS) ---
     try:
@@ -917,7 +859,189 @@ if page == "Dashboard":
         _icu_ui_dash.render_dashboard_intervals_section(_open_analytics_profile)
     except Exception as e_icu_dash:
         st.caption(f"Nota: No se pudo cargar monitoreo Garmin/Intervals ({e_icu_dash})")
-    
+
+    # --- ÚLTIMAS PRUEBAS DE LACTATO REGISTRADAS ---
+    st.markdown("---")
+    st.markdown("### 🧪 Últimas Pruebas de Lactato Registradas")
+    st.caption("Evaluaciones de umbrales LT1 / LT2 más recientes cargadas en el club.")
+    try:
+        import html as _html_lac_d
+        recent_lac_tests = (
+            session.query(LactateTest)
+            .join(Member)
+            .order_by(LactateTest.date.desc(), LactateTest.id.desc())
+            .limit(5)
+            .all()
+        )
+        if recent_lac_tests:
+            lh1, lh2, lh3, lh4 = st.columns([2.2, 1.3, 2.5, 1.2])
+            lh1.markdown("**👤 Deportista**")
+            lh2.markdown("**📅 Fecha / Deporte**")
+            lh3.markdown("**⚡ Umbrales (LT1 / LT2)**")
+            lh4.markdown("**🔎 Acción**")
+            st.markdown("<hr style='margin:4px 0 8px 0; border-color:rgba(0,238,255,0.28);'>", unsafe_allow_html=True)
+            for idx_lt, lt in enumerate(recent_lac_tests):
+                lt_name = lt.member.name if lt.member else "N/A"
+                lt_grp = lt.member.group if lt.member else "N/A"
+                lt_date = lt.date.strftime("%d/%m/%Y") if lt.date else "N/A"
+                lt_sport = (lt.sport or "Ciclismo").capitalize()
+                parts_lt = []
+                if lt.lt1_power:
+                    parts_lt.append(f"LT1: {lt.lt1_power:.0f} W")
+                elif lt.lt1_hr:
+                    parts_lt.append(f"LT1: {lt.lt1_hr} lpm")
+                if lt.lt2_power:
+                    parts_lt.append(f"LT2: {lt.lt2_power:.0f} W")
+                elif lt.lt2_hr:
+                    parts_lt.append(f"LT2: {lt.lt2_hr} lpm")
+                lt_txt = " · ".join(parts_lt) if parts_lt else "Prueba registrada"
+                lc1, lc2, lc3, lc4 = st.columns([2.2, 1.3, 2.5, 1.2], vertical_alignment="center")
+                with lc1:
+                    st.markdown(
+                        f"**{_html_lac_d.escape(str(lt_name))}**<br>"
+                        f"<span style='color:#94A3B8 !important; font-size:0.75rem;'>Grupo: {_html_lac_d.escape(str(lt_grp))}</span>",
+                        unsafe_allow_html=True,
+                    )
+                with lc2:
+                    st.markdown(
+                        f"<span style='color:#E2E8F0 !important; font-size:0.83rem;'>{lt_date}</span><br>"
+                        f"<span style='color:#94A3B8 !important; font-size:0.73rem;'>{_html_lac_d.escape(lt_sport)}</span>",
+                        unsafe_allow_html=True,
+                    )
+                with lc3:
+                    st.markdown(f"<span style='color:#FDE047 !important; font-weight:700; font-size:0.84rem;'>{_html_lac_d.escape(lt_txt)}</span>", unsafe_allow_html=True)
+                with lc4:
+                    if lt_name != "N/A":
+                        st.button(
+                            "🔍 Abrir Perfil",
+                            key=f"btn_dash_lac_open_{lt.id}_{idx_lt}",
+                            on_click=_open_analytics_profile,
+                            args=(lt_name,),
+                            use_container_width=True,
+                        )
+                if idx_lt < len(recent_lac_tests) - 1:
+                    st.markdown("<hr style='margin:4px 0 6px 0; border-color:rgba(255,255,255,0.08);'>", unsafe_allow_html=True)
+        else:
+            st.info("ℹ️ Aún no hay pruebas de lactato registradas.")
+    except Exception as e_lac_dash:
+        session.rollback()
+        st.caption(f"Nota: No se pudieron cargar las últimas pruebas de lactato ({e_lac_dash})")
+
+    session.close()
+
+
+# --- PAGE: CONTABILIDAD (100% FINANCIERO: INGRESOS, GASTOS, CIERRE ANUAL Y DEUDORES) ---
+elif page == "Contabilidad":
+    from annual_finance_report import (
+        MONTHS_ORDER as _FIN_MONTHS,
+        build_annual_closing_report,
+        build_yearly_comparison,
+        calc_allocated_expense,
+        calc_allocated_income,
+        colombia_now,
+        colombia_today,
+        export_annual_report_excel,
+        get_available_years,
+    )
+
+    session = SessionLocal()
+    now_col = colombia_now()
+    today_col = now_col.date()
+    groups = ["Todos"] + [r[0] for r in session.query(Member.group).distinct().all() if r[0]]
+
+    # Cargar movimientos pagados y gastos una sola vez para KPIs, gráficos y cierre anual
+    try:
+        all_txs_db = session.query(Transaction).filter(Transaction.status == 'PAID').all()
+        all_expenses_db = session.query(Expense).all()
+        _db_ok_fin = True
+    except Exception as e_mig:
+        session.rollback()
+        all_txs_db = []
+        all_expenses_db = []
+        _db_ok_fin = False
+        st.error("⚠️ Actualización Requerida en Pagos/Gastos: Selecciona el botón de mantenimiento abajo.")
+        st.markdown("---")
+        st.subheader("🔧 Herramientas de Mantenimiento Rápido")
+        if st.button("🛠️ FORZAR ACTUALIZACIÓN DE TABLAS"):
+            try:
+                force_schema_update(engine)
+                st.success("✅ Tablas reparadas en la nube. ¡Recarga la página (F5)!")
+            except Exception as e_mig_2:
+                st.error(f"Error forzando actualización: {e_mig_2}")
+
+    avail_years = get_available_years(all_txs_db, all_expenses_db)
+    year_filter_opts = [str(y) for y in avail_years] + ["📊 Histórico (Todos los Años)"]
+    default_yr_str = str(today_col.year)
+    default_yr_idx = year_filter_opts.index(default_yr_str) if default_yr_str in year_filter_opts else 0
+
+    col_hdr_yr, col_hdr_grp = st.columns([1, 1.3])
+    with col_hdr_yr:
+        selected_year_lbl = st.selectbox(
+            "📅 Año Fiscal:",
+            year_filter_opts,
+            index=default_yr_idx,
+            key="dash_selected_year",
+        )
+    with col_hdr_grp:
+        selected_group = st.selectbox("Filtrar por Grupo:", groups, key="dash_selected_group")
+
+    selected_year = int(selected_year_lbl) if selected_year_lbl.isdigit() else None
+    header_year_txt = str(selected_year) if selected_year is not None else "Histórico Multi-Año"
+    st.header(f"💰 Resumen Contable del Club ({header_year_txt})")
+
+    member_query = session.query(Member).filter(Member.active == True)
+    if selected_group != "Todos":
+        member_query = member_query.filter(Member.group == selected_group)
+
+    months_order = list(_FIN_MONTHS)
+    annual_report = build_annual_closing_report(
+        all_txs=all_txs_db,
+        all_expenses=all_expenses_db,
+        target_year=selected_year,
+        selected_group=selected_group,
+    )
+    yearly_comp_rows = build_yearly_comparison(
+        all_txs=all_txs_db,
+        all_expenses=all_expenses_db,
+        selected_group=selected_group,
+    )
+    rep_sum = annual_report["summary"]
+    total_income = rep_sum["total_income"]
+    total_expenses = rep_sum["total_expenses"]
+    net_profit = rep_sum["net_profit"]
+
+    # Subconjunto de transacciones y gastos filtrados por año para los gráficos mensuales
+    if selected_year is not None:
+        all_txs = [t for t in all_txs_db if (t.year or today_col.year) == selected_year]
+        all_expenses_filtered = [
+            e for e in all_expenses_db
+            if (e.date.year if (hasattr(e, "date") and e.date) else today_col.year) == selected_year
+        ]
+    else:
+        all_txs = all_txs_db
+        all_expenses_filtered = all_expenses_db
+
+    try:
+        member_count = member_query.count()
+    except Exception as e_mem:
+        session.rollback()
+        st.error("⚠️ Necesitas actualizar la base de datos para usar WhatsApp.")
+        member_count = 0
+        if st.button("🛠️ TOCAR AQUÍ PARA HABILITAR WHATSAPP", type="primary", key="fix_members"):
+             try:
+                force_schema_update(engine)
+                st.success("✅ ¡Actualizado! Recargando...")
+                session.close(); st.rerun()
+             except Exception as e:
+                st.error(str(e))
+
+    # Metrics Layout (Contabilidad)
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric("Ingresos", f"${total_income:,.0f}")
+    col2.metric("Gastos", f"${total_expenses:,.0f}", delta=-total_expenses, delta_color="inverse")
+    col3.metric("Resultado Neto", f"${net_profit:,.0f}")
+    col4.metric("Socios", member_count)
+
     # --- GRÁFICOS Y ANÁLISIS ---
     # 1. Preparar Datos Mensuales con Lógica Estratégica
     monthly_data = {m: {"Income": 0.0, "Expense": 0.0} for m in months_order}
