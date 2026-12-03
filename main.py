@@ -428,14 +428,14 @@ with st.sidebar:
             st.session_state["crm_nav_radio"] = _CRM_SLUG_TO_NAV[_qp_sec]
             if _qp_sec in ("pagos", "gastos") and "contabilidad_subtab" not in st.session_state:
                 st.session_state["contabilidad_subtab"] = _qp_sec
+        else:
+            st.session_state["crm_nav_radio"] = "Dashboard"
+    elif st.session_state["crm_nav_radio"] not in nav_options:
+        st.session_state["crm_nav_radio"] = "Dashboard"
 
-    target_nav = st.session_state.get("crm_nav_radio", "Dashboard")
-    if target_nav not in nav_options:
-        target_nav = "Dashboard"
     page = st.radio(
         "Espacio de Entrenador",
         nav_options,
-        index=nav_options.index(target_nav),
         format_func=lambda opt: _nav_labels.get(opt, opt),
         key="crm_nav_radio",
     )
