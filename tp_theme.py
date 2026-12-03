@@ -16,7 +16,7 @@ from datetime import date
 import html as _html
 from typing import Any, Dict, List, Optional
 
-THEME_VERSION = "2026-12-01-v5"
+THEME_VERSION = "2026-12-02-v6"
 
 
 _FONTS_LINK = (
@@ -255,6 +255,75 @@ button[data-baseweb="tab"][aria-selected="true"] {{
     box-shadow: inset 0 -2px 0 #00EEFF, 0 2px 12px rgba(0, 238, 255, 0.15) !important;
 }}
 div[data-baseweb="tab-border"], div[data-baseweb="tab-highlight"] {{ display: none !important; }}
+
+/* ── Navegación Stateful Persistente del Atleta (.st-key-ath_active_nav) ── */
+.st-key-ath_active_nav {{
+    position: sticky !important;
+    top: 0.2rem !important;
+    z-index: 50 !important;
+    margin-bottom: 14px !important;
+}}
+.st-key-ath_active_nav div[role="radiogroup"] {{
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: stretch !important;
+    gap: 6px !important;
+    padding: 6px !important;
+    background: rgba(11, 16, 28, 0.94) !important;
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+    border: 1px solid var(--ax-border) !important;
+    border-radius: 14px !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42) !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    scroll-snap-type: x proximity !important;
+    scrollbar-width: none !important;
+}}
+.st-key-ath_active_nav div[role="radiogroup"]::-webkit-scrollbar {{ display: none !important; }}
+.st-key-ath_active_nav div[role="radiogroup"] label {{
+    margin: 0 !important;
+    padding: 9px 13px !important;
+    min-height: 44px !important;
+    border-radius: 10px !important;
+    border: 1px solid transparent !important;
+    background: transparent !important;
+    flex: 1 0 auto !important;
+    justify-content: center !important;
+    align-items: center !important;
+    scroll-snap-align: start !important;
+    cursor: pointer !important;
+    transition: background 0.16s ease, border-color 0.16s ease !important;
+}}
+.st-key-ath_active_nav div[role="radiogroup"] label > div:first-child {{
+    display: none !important;
+}}
+.st-key-ath_active_nav div[role="radiogroup"] label p {{
+    font-family: var(--ax-font-display) !important;
+    font-size: 0.84rem !important;
+    font-weight: 700 !important;
+    color: var(--ax-muted) !important;
+    white-space: nowrap !important;
+    margin: 0 !important;
+}}
+.st-key-ath_active_nav div[role="radiogroup"] label:hover {{
+    background: rgba(148, 163, 184, 0.09) !important;
+}}
+.st-key-ath_active_nav div[role="radiogroup"] label:hover p {{
+    color: #F8FAFC !important;
+}}
+.st-key-ath_active_nav div[role="radiogroup"] label[data-checked="true"],
+.st-key-ath_active_nav div[role="radiogroup"] label:has(input:checked) {{
+    background: linear-gradient(180deg, rgba(0, 238, 255, 0.18) 0%, rgba(14, 165, 233, 0.12) 100%) !important;
+    border: 1px solid rgba(0, 238, 255, 0.50) !important;
+    box-shadow: inset 0 -2px 0 #00EEFF, 0 2px 12px rgba(0, 238, 255, 0.16) !important;
+}}
+.st-key-ath_active_nav div[role="radiogroup"] label[data-checked="true"] p,
+.st-key-ath_active_nav div[role="radiogroup"] label:has(input:checked) p {{
+    color: #00EEFF !important;
+    font-weight: 800 !important;
+}}
 
 /* ── Tarjetas KPI nativas de Streamlit (st.metric) estilo TrainingPeaks ── */
 div[data-testid="stMetric"] {{

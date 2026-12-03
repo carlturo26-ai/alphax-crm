@@ -213,7 +213,7 @@ def force_schema_update(db_engine):
 # Estilos TrainingPeaks Coach Edition × AlphaX (Web + Móvil)
 import importlib as _imp_tp_crm
 import tp_theme as _tp_crm_mod
-if getattr(_tp_crm_mod, "THEME_VERSION", "") != "2026-12-01-v5":
+if getattr(_tp_crm_mod, "THEME_VERSION", "") != "2026-12-02-v6":
     _tp_crm_mod = _imp_tp_crm.reload(_tp_crm_mod)
 css_styles = _tp_crm_mod.get_admin_tp_css()
 try:
@@ -345,24 +345,48 @@ def render_athlete_links_box(athletes_names=None, title="📲 Enlaces App de Atl
 
 @st.cache_data(show_spinner=False)
 def _load_wolf_banner_b64() -> str:
+    """Carga y comprime el banner del lobo a ~30 KB JPEG para evitar frames WebSocket > 1 MB."""
     import base64
+    import io
     img_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "images", "alphax_banner_logo.png")
-    if os.path.exists(img_path):
-        with open(img_path, "rb") as _f:
-            return base64.b64encode(_f.read()).decode("ascii")
-    return ""
+    if not os.path.exists(img_path):
+        return ""
+    try:
+        from PIL import Image
+        with Image.open(img_path) as im:
+            im = im.convert("RGB")
+            im.thumbnail((360, 480), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            im.save(buf, format="JPEG", quality=82, optimize=True)
+            return base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception:
+        return ""
+
+
+# Mapeo de secciones del CRM <-> parámetro URL `?sec=...` para NO volver al Home al dejar la pestaña inactiva
+_CRM_NAV_TO_SLUG = {
+    "Dashboard": "dashboard",
+    "Socios": "socios",
+    "Analíticas AlphaX": "analiticas",
+    "🏁 Estrategias de Carrera": "estrategias",
+    "Wolfy AI Coach": "wolfy",
+    "Novedades/Pagos": "pagos",
+    "Gastos": "gastos",
+    "Configuración": "config",
+}
+_CRM_SLUG_TO_NAV = {v: k for k, v in _CRM_NAV_TO_SLUG.items()}
 
 
 # Sidebar (TrainingPeaks Coach Edition × AlphaX)
 with st.sidebar:
-    # Imagen oficial del Lobo AlphaX embebida en base64 (nunca falla ni se rompe en Streamlit Cloud)
+    # Imagen oficial del Lobo AlphaX comprimida en JPEG base64 (~30 KB, instantánea y segura para WebSocket)
     _wolf_b64 = _load_wolf_banner_b64()
     if _wolf_b64:
         _sb_brand_html = f"""
         <div style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 8px 10px 8px;
                     background:linear-gradient(180deg, rgba(0,238,255,0.07) 0%, rgba(11,16,28,0.25) 100%);
                     border:1px solid rgba(0,238,255,0.22);border-radius:14px;margin-bottom:10px;">
-            <img src="data:image/png;base64,{_wolf_b64}" alt="AlphaX Training Team"
+            <img src="data:image/jpeg;base64,{_wolf_b64}" alt="AlphaX Training Team"
                  style="width:100%;max-width:210px;height:auto;border-radius:10px;display:block;object-fit:cover;
                         box-shadow:0 4px 16px rgba(0,0,0,0.45);">
             <span style="background:rgba(0,238,255,0.12);color:#00EEFF;border:1px solid rgba(0,238,255,0.34);
@@ -397,6 +421,12 @@ with st.sidebar:
         "Gastos": "💸  Gastos del Club",
         "Configuración": "⚙️  Configuración y APIs",
     }
+    # Restaurar la pestaña activa desde la URL tras una reconexión o inactividad
+    if "crm_nav_radio" not in st.session_state:
+        _qp_sec = str(st.query_params.get("sec", "") or "").strip().lower()
+        if _qp_sec in _CRM_SLUG_TO_NAV:
+            st.session_state["crm_nav_radio"] = _CRM_SLUG_TO_NAV[_qp_sec]
+
     target_nav = st.session_state.get("crm_nav_radio", "Dashboard")
     if target_nav not in nav_options:
         target_nav = "Dashboard"
@@ -407,6 +437,16 @@ with st.sidebar:
         format_func=lambda opt: _nav_labels.get(opt, opt),
         key="crm_nav_radio",
     )
+
+    # Sincronizar URL con la sección activa (para que nunca se reinicie al Home)
+    _cur_sec_slug = _CRM_NAV_TO_SLUG.get(page, "dashboard")
+    if st.query_params.get("sec") != _cur_sec_slug:
+        st.query_params["sec"] = _cur_sec_slug
+        if _cur_sec_slug != "estrategias":
+            st.query_params.pop("sport", None)
+            st.query_params.pop("sub", None)
+        if _cur_sec_slug != "analiticas":
+            st.query_params.pop("ath", None)
 
     # Acceso rápido a enlaces de la App de Atletas desde el sidebar
     render_athlete_links_box(title="📲 App de Atletas (Web/Móvil)", expanded=False, key_prefix="sb_links")
@@ -2244,6 +2284,18 @@ elif page == "Analíticas AlphaX":
     def_idx = (["-- Seleccionar --"] + atletas_nombres).index(target_ath_def)
     
     st.markdown("---")
+    # Restaurar atleta seleccionado desde `?ath=<id>` tras reconexión por inactividad
+    if "unified_analytics_athlete_sel" not in st.session_state:
+        _qp_ath_id = str(st.query_params.get("ath", "") or "").strip()
+        if _qp_ath_id.isdigit():
+            try:
+                _s_ra = SessionLocal()
+                _m_ra = _s_ra.query(Member).filter(Member.id == int(_qp_ath_id)).first()
+                _s_ra.close()
+                if _m_ra and _m_ra.name in atletas_nombres:
+                    def_idx = atletas_nombres.index(_m_ra.name) + 1
+            except Exception:
+                pass
     col_sel, col_sex = st.columns([3, 2])
     with col_sel:
         selected_athlete = st.selectbox(
@@ -2341,6 +2393,8 @@ elif page == "Analíticas AlphaX":
         if not member_obj:
             st.error("Atleta no encontrado en el sistema.")
         else:
+            if str(st.query_params.get("ath", "")) != str(member_obj.id):
+                st.query_params["ath"] = str(member_obj.id)
             current_gender = "Hombre"
             try:
                 current_gender = getattr(member_obj, "gender", None)
@@ -3555,7 +3609,7 @@ elif page == "Analíticas AlphaX":
                 session.close()
 
 elif page == "🏁 Estrategias de Carrera":
-    _RS_BUILD_TAG = "2.34"
+    _RS_BUILD_TAG = "2.35"
     try:
         import importlib
         if st.session_state.get("_rs_loaded_build") != _RS_BUILD_TAG:

@@ -1047,8 +1047,11 @@ def render_running_strategy_section(
     )
 
     if "run_active_section" not in st.session_state:
-        st.session_state["run_active_section"] = "sim"
+        _qp_rsub = str(st.query_params.get("sub", "") or "").strip().lower()
+        st.session_state["run_active_section"] = _qp_rsub if _qp_rsub in ("sim", "comp", "saved") else "sim"
     active_section = st.session_state["run_active_section"]
+    if st.query_params.get("sub") != active_section:
+        st.query_params["sub"] = active_section
 
     # 3 Botones Grandes y Coloridos (Simulador Running, Qué Pasa Si, Escenarios Guardados)
     nav_css = "<style>" + "".join([

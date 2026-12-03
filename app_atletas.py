@@ -155,7 +155,7 @@ if st.query_params.get("app") != "atletas":
 # Estilos TrainingPeaks × AlphaX (Web Dashboard + Móvil PWA)
 import importlib as _imp_tp_ath
 import tp_theme as _tp_ath_mod
-if getattr(_tp_ath_mod, "THEME_VERSION", "") != "2026-12-01-v5":
+if getattr(_tp_ath_mod, "THEME_VERSION", "") != "2026-12-02-v6":
     _tp_ath_mod = _imp_tp_ath.reload(_tp_ath_mod)
 css_styles = _tp_ath_mod.get_athlete_tp_css()
 if hasattr(st, "html"):
@@ -1083,35 +1083,54 @@ else:
                 member_id, key_prefix="ath_quick_prof", expanded=True, is_admin=False, use_expander=False
             )
 
-    # ── NAVEGACIÓN PRINCIPAL ESTILO TRAININGPEAKS (WEB + MÓVIL) ────────
+    # ── NAVEGACIÓN PRINCIPAL PERSISTENTE ESTILO TRAININGPEAKS (WEB + MÓVIL) ──
+    # Persiste la pestaña activa en `?view=...` para que nunca vuelva al inicio tras inactividad
+    # y renderiza únicamente la sección activa (WebSocket mucho más ligero y rápido).
     prof_tab_lbl = "👤 Perfil ⚠️" if (member_id and not prof_status.get("is_complete")) else "👤 Perfil"
-    tab_icu, tab_race, tab_wolfy, tab_bw, tab_lac, tab_sleep, tab_prof = st.tabs([
-        "📈 Salud y Carga",
-        "🏁 Planes",
-        "🐺 Wolfy AI",
-        "🩸 Sangre",
-        "🧪 Lactato",
-        "💤 Sueño",
-        prof_tab_lbl,
-    ])
+    _ath_view_keys = ["salud", "planes", "wolfy", "sangre", "lactato", "sueno", "perfil"]
+    _ath_view_labels = {
+        "salud": "📈 Salud y Carga",
+        "planes": "🏁 Planes",
+        "wolfy": "🐺 Wolfy AI",
+        "sangre": "🩸 Sangre",
+        "lactato": "🧪 Lactato",
+        "sueno": "💤 Sueño",
+        "perfil": prof_tab_lbl,
+    }
+    if "ath_active_nav" not in st.session_state:
+        _qp_view = str(st.query_params.get("view", "") or "").strip().lower()
+        st.session_state["ath_active_nav"] = _qp_view if _qp_view in _ath_view_keys else "salud"
+    elif st.session_state["ath_active_nav"] not in _ath_view_keys:
+        st.session_state["ath_active_nav"] = "salud"
+
+    active_ath_view = st.radio(
+        "Sección del Portal",
+        _ath_view_keys,
+        horizontal=True,
+        format_func=lambda k: _ath_view_labels.get(k, k),
+        key="ath_active_nav",
+        label_visibility="collapsed",
+    )
+    if st.query_params.get("view") != active_ath_view:
+        st.query_params["view"] = active_ath_view
 
     # ══════════════════════════════════════════════════════════════════
-    #  PESTAÑA 1: WOLFY AI COACH (MENTOR DEPORTIVO Y ASISTENTE ALPHAX)
+    #  SECCIÓN: WOLFY AI COACH (MENTOR DEPORTIVO Y ASISTENTE ALPHAX)
     # ══════════════════════════════════════════════════════════════════
-    with tab_wolfy:
+    if active_ath_view == "wolfy":
         wolfy_bot.render_wolfy_tab(member_id, is_admin=False)
 
     # ══════════════════════════════════════════════════════════════════
-    #  PESTAÑA 2: PLANES DE CARRERA (SOLO LECTURA — PACING + NUTRICIÓN)
+    #  SECCIÓN: PLANES DE CARRERA (SOLO LECTURA — PACING + NUTRICIÓN)
     # ══════════════════════════════════════════════════════════════════
-    with tab_race:
+    if active_ath_view == "planes":
         import race_strategy_ui
         race_strategy_ui.render_athlete_race_plans_tab(member_id, atleta)
 
     # ══════════════════════════════════════════════════════════════════
-    #  PESTAÑA 3: SALUD, CARGA PMC, mFTP Y ZONAS (GARMIN / INTERVALS.ICU)
+    #  SECCIÓN: SALUD, CARGA PMC, FTP Y ZONAS (GARMIN / INTERVALS.ICU)
     # ══════════════════════════════════════════════════════════════════
-    with tab_icu:
+    if active_ath_view == "salud":
         try:
             import importlib as _imp_icu_p
             import intervals_ui as _icu_ui_p
@@ -1130,9 +1149,9 @@ else:
             st.warning(f"No se pudo cargar tu panel de Garmin / Intervals.icu: {e_icu_p}")
 
     # ══════════════════════════════════════════════════════════════════
-    #  PESTAÑA 3: MI PERFIL COMPLETO (FOTO + DATOS PARA WOLFY Y CLUB)
+    #  SECCIÓN: MI PERFIL COMPLETO (FOTO + DATOS PARA WOLFY Y CLUB)
     # ══════════════════════════════════════════════════════════════════
-    with tab_prof:
+    if active_ath_view == "perfil":
         st.markdown("<h3 style='text-align: center; color: #00EEFF; font-weight: 900;'>👤 MI FICHA COMPLETA DE DEPORTISTA ALPHAX</h3>", unsafe_allow_html=True)
         if member_id:
             with st.expander("📷 Foto de Perfil del Deportista", expanded=not bool(member_avatar_b64)):
@@ -1145,9 +1164,9 @@ else:
         )
 
     # ══════════════════════════════════════════════════════════════════
-    #  PESTAÑA 2: SUEÑO Y RECUPERACIÓN (VISUALIZACIÓN + REGISTRO + GUÍA)
+    #  SECCIÓN: SUEÑO Y RECUPERACIÓN (VISUALIZACIÓN + REGISTRO + GUÍA)
     # ══════════════════════════════════════════════════════════════════
-    with tab_sleep:
+    if active_ath_view == "sueno":
         st.markdown("<h3 style='text-align: center; color: #00EEFF; font-weight: bold;'>📈 EVOLUCIÓN Y ESTADO DE SUEÑO (ASSQ)</h3>", unsafe_allow_html=True)
         if member_id:
             try:
@@ -1309,9 +1328,9 @@ else:
         st.image("assq_banner.jpg", use_container_width=True)
 
     # ══════════════════════════════════════════════════════════════════
-    #  PESTAÑA 2: HEMOGRAMAS (CARGAR + HISTORIAL + ALERTAS + GRÁFICAS)
+    #  SECCIÓN: HEMOGRAMAS (CARGAR + HISTORIAL + ALERTAS + GRÁFICAS)
     # ══════════════════════════════════════════════════════════════════
-    with tab_bw:
+    if active_ath_view == "sangre":
         st.markdown("<h3 style='text-align: center; color: #00EEFF; font-weight: bold;'>🩸 HISTORIAL Y CARGA DE MARCADORES CLÍNICOS</h3>", unsafe_allow_html=True)
         
         # Obtener y permitir verificar el perfil de género del atleta de forma segura
@@ -1552,9 +1571,9 @@ else:
                 st.warning("No se encontró tu perfil de deportista.")
 
     # ══════════════════════════════════════════════════════════════════
-    #  PESTAÑA 3: VER MIS MEDICIONES DE LACTATO
+    #  SECCIÓN: VER MIS MEDICIONES DE LACTATO
     # ══════════════════════════════════════════════════════════════════
-    with tab_lac:
+    if active_ath_view == "lactato":
         st.markdown("<h3 style='text-align: center; color: #00EEFF; font-weight: bold;'>🧪 HISTORIAL Y CURVAS DE LACTATO</h3>", unsafe_allow_html=True)
         if member_id:
             try:

@@ -2415,8 +2415,11 @@ def render_race_strategy_page():
 
     # ── SELECTOR DE DISCIPLINA: 🚴‍♂️ CICLISMO  |  🏃‍♂️ RUNNING (PACE & STRYD) ──
     if "rs_sport_mode" not in st.session_state:
-        st.session_state["rs_sport_mode"] = "cycling"
+        _qp_sp = str(st.query_params.get("sport", "") or "").strip().lower()
+        st.session_state["rs_sport_mode"] = _qp_sp if _qp_sp in ("cycling", "running") else "cycling"
     sport_mode = st.session_state["rs_sport_mode"]
+    if st.query_params.get("sport") != sport_mode:
+        st.query_params["sport"] = sport_mode
 
     sport_css = "<style>" + "".join([
         _nav_btn_css("rs_sp_cyc", sport_mode == "cycling", "linear-gradient(135deg,#00EEFF,#0066FF)", "#00EEFF", "rgba(0,238,255,0.10)", "#04101C", "rgba(0,238,255,0.45)"),
@@ -2428,10 +2431,12 @@ def render_race_strategy_page():
     with sp_c1:
         if st.button(("● " if sport_mode == "cycling" else "") + "🚴‍♂️ MODO CICLISMO (Potencia · CdA · Best Bike Split)", use_container_width=True, key="rs_sp_cyc"):
             st.session_state["rs_sport_mode"] = "cycling"
+            st.query_params["sport"] = "cycling"
             st.rerun()
     with sp_c2:
         if st.button(("● " if sport_mode == "running" else "") + "🏃‍♂️ MODO RUNNING (Pace / PB 5K–42K · Potencia Stryd)", use_container_width=True, key="rs_sp_run"):
             st.session_state["rs_sport_mode"] = "running"
+            st.query_params["sport"] = "running"
             st.rerun()
 
     st.markdown("<div style='height:4px;'></div>", unsafe_allow_html=True)
@@ -2448,8 +2453,11 @@ def render_race_strategy_page():
 
     # ── NAVEGACIÓN PRINCIPAL CICLISMO EN 4 BOTONES GRANDES Y COLORIDOS ──
     if "rs_active_section" not in st.session_state:
-        st.session_state["rs_active_section"] = "sim"
+        _qp_sub = str(st.query_params.get("sub", "") or "").strip().lower()
+        st.session_state["rs_active_section"] = _qp_sub if _qp_sub in ("sim", "cda", "comp", "saved") else "sim"
     active_section = st.session_state["rs_active_section"]
+    if st.query_params.get("sub") != active_section:
+        st.query_params["sub"] = active_section
 
     nav_css = "<style>" + "".join([
         _nav_btn_css("rs_nav_sim", active_section == "sim", "linear-gradient(135deg,#00EEFF,#0088FF)", "#00EEFF", "rgba(0,238,255,0.14)", "#04101C", "rgba(0,238,255,0.5)"),

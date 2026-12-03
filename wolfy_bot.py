@@ -1635,18 +1635,25 @@ def render_wolfy_tab(member_id: int, is_admin: bool = False):
     system_prompt = build_wolfy_system_prompt(athlete_ctx)
     api_key = get_gemini_api_key()
 
-    # 2. Cabecera compacta estilo ChatGPT / Gemini
+    # 2. Cabecera compacta estilo ChatGPT / Gemini (avatar comprimido ~12 KB JPEG para WebSocket fluido)
     avatar_path = "assets/images/wolfy_avatar.png"
     avatar_b64 = ""
+    avatar_mime = "image/jpeg"
     if os.path.exists(avatar_path):
         try:
-            with open(avatar_path, "rb") as img_f:
-                avatar_b64 = base64.b64encode(img_f.read()).decode()
+            import io as _w_io
+            from PIL import Image as _WImg
+            with _WImg.open(avatar_path) as _wim:
+                _wim = _wim.convert("RGB")
+                _wim.thumbnail((160, 160), _WImg.Resampling.LANCZOS)
+                _wbuf = _w_io.BytesIO()
+                _wim.save(_wbuf, format="JPEG", quality=82, optimize=True)
+                avatar_b64 = base64.b64encode(_wbuf.getvalue()).decode("ascii")
         except Exception:
             avatar_b64 = ""
 
     avatar_img_tag = (
-        f'<img src="data:image/png;base64,{avatar_b64}" style="width: 58px; height: 58px; border-radius: 50%; border: 2px solid #00EEFF; box-shadow: 0 0 14px rgba(0,238,255,0.38); object-fit: cover;">'
+        f'<img src="data:{avatar_mime};base64,{avatar_b64}" style="width: 58px; height: 58px; border-radius: 50%; border: 2px solid #00EEFF; box-shadow: 0 0 14px rgba(0,238,255,0.38); object-fit: cover;">'
         if avatar_b64
         else '<div style="font-size:2.2rem;">🐺</div>'
     )
