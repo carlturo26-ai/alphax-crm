@@ -521,7 +521,19 @@ with st.sidebar:
                      msg = import_excel_data(temp_path)
                      st.success(msg)
 
-# --- PAGE: DASHBOARD (100% DEPORTIVO: ALERTAS, DOCUMENTOS Y NUEVOS DATOS DE ATLETAS) ---
+def _open_quick_payment(member_name: str, member_id: int, target_year: int, target_month: str):
+    """Abre Contabilidad -> Pagos y Mensualidades con socio, año y mes precargados."""
+    m_up = str(target_month).strip().upper()
+    yr_i = int(target_year)
+    st.session_state["crm_nav_radio"] = "Contabilidad"
+    st.session_state["contabilidad_subtab"] = "pagos"
+    st.session_state["pay_sel_member"] = str(member_name)
+    st.session_state["pay_selected_year"] = yr_i
+    st.session_state[f"pay_start_month_{int(member_id)}_{yr_i}"] = m_up
+    st.session_state["pay_prefill_notice"] = f"{member_name} · {m_up} {yr_i}"
+
+
+# --- PAGE: DASHBOARD (ALERTAS DEPORTIVAS, DOCUMENTOS Y RECORDATORIO DE PAGOS ATRASADOS) ---
 if page == "Dashboard":
     session = SessionLocal()
     try:
@@ -570,6 +582,24 @@ if page == "Dashboard":
     col2.metric("🩸 Alertas Hemogramas", _bw_alert_cnt, "Últimos 10 subidos" if _bw_alert_cnt else "Sin alertas", delta_color="inverse" if _bw_alert_cnt else "normal")
     col3.metric("😴 Alertas Sueño (ASSQ)", _slp_alert_cnt, "SDS ≥ 8 (Últ. 10)" if _slp_alert_cnt else "Sin alertas", delta_color="inverse" if _slp_alert_cnt else "normal")
     col4.metric("⌚ Alertas Garmin / Carga", _icu_alert_cnt, "Recuperación / Fatiga" if _icu_alert_cnt else "Todo OK", delta_color="inverse" if _icu_alert_cnt else "normal")
+
+    # --- RECORDATORIO EN ROJO: DEUDORES DE MESES ANTERIORES (NO MES ACTUAL) ---
+    try:
+        import billing_alerts as _ba_dash
+        from annual_finance_report import colombia_today as _dash_today
+        _today_dash = _dash_today()
+        _past_due_dash = _ba_dash.get_past_due_members(session, today=_today_dash)
+        if _past_due_dash:
+            _ba_dash.render_past_due_red_banner(
+                past_due_items=_past_due_dash,
+                today=_today_dash,
+                on_quick_pay=_open_quick_payment,
+                key_prefix="dash_overdue",
+                show_empty_ok=False,
+            )
+    except Exception as _e_ov_dash:
+        session.rollback()
+        st.caption(f"Nota: No se pudo verificar cartera de meses anteriores ({_e_ov_dash})")
 
     # --- CUMPLEAÑOS DEL CLUB (ENVÍO AUTOMÁTICO + RECORDATORIO PRÓXIMOS 15 DÍAS) ---
     try:
@@ -1406,39 +1436,17 @@ elif page == "Contabilidad" and _active_cont_subtab == "resumen":
         elif current_day > 5:
             st.warning(f"Estamos a día {current_day}. Recuerda enviar cobros pronto.")
 
-    # Query Debtors
+    # Query Debtors (unificado con billing_alerts para consistencia total)
     try:
-        active_m_query = session.query(Member).filter(Member.active == True)
-        if selected_group != "Todos":
-            active_m_query = active_m_query.filter(Member.group == selected_group)
-
-        active_members = active_m_query.all()
-        active_ids = {m.id for m in active_members}
-
-        paid_query = session.query(Transaction.member_id).join(Member).filter(
-            Transaction.year == current_year,
-            Transaction.month == current_month_name,
-            Transaction.status == 'PAID'
+        import billing_alerts as _ba_res
+        _res_summary = _ba_res.get_monthly_pending_summary(
+            session,
+            year=int(current_year),
+            selected_group=selected_group,
+            today=today_col,
         )
-        if selected_group != "Todos":
-            paid_query = paid_query.filter(Member.group == selected_group)
-
-        paid_ids = {r[0] for r in paid_query.all()}
-
-        pending_ids = active_ids - paid_ids
-
-        true_pending_members = []
-        for m in active_members:
-            if m.id in pending_ids:
-                # Para años posteriores a 2026 (ej. 2027+), los socios activos ya están inscritos desde ENERO
-                if current_year > 2026:
-                    m_start_idx = 0
-                else:
-                    m_start = getattr(m, 'start_month', 'ENERO')
-                    m_start_idx = months_list.index(m_start) if m_start in months_list else 0
-                if m_start_idx <= current_month_index:
-                    true_pending_members.append(m)
-        pending_members = true_pending_members
+        _res_m_entry = _res_summary["by_month"][current_month_name]
+        pending_members = _res_m_entry["pending_members"]
 
         col_d1, col_d2 = st.columns([1, 3])
         col_d1.metric("Pendientes", len(pending_members), delta_color="inverse")
@@ -1446,28 +1454,16 @@ elif page == "Contabilidad" and _active_cont_subtab == "resumen":
         with col_d2:
             if pending_members:
                 with st.expander(f":black[Ver Lista de {len(pending_members)} Deudores ({current_month_name} {current_year})]", expanded=True):
-                    # Prepare data with WhatsApp Link
                     dept_data = []
-                    import urllib.parse
-                    
-                    for m in pending_members:
-                        # User-Defined Copy (Persuasive & Wolf Theme)
-                        msg = f"¡Hola *{m.name.title()}*! espero todo vaya super bien!\n\nTe escribo un mensajito rápido para recordarte el pago de la mensualidad correspondiente a este mes. Agradezco mucho si puedes gestionarlo pronto para mantener todo en orden administrativo ✅.\n\n¡Un abrazo y a seguir sumando kilómetros 🐺!"
-                        encoded_msg = urllib.parse.quote(msg)
-                        
-                        # Phone Logic (Safe Access)
-                        phone_number = getattr(m, 'phone', "")
-                        # Clean phone number (remove +, spaces)
-                        if phone_number:
-                            phone_number = "".join(filter(str.isdigit, phone_number))
-                            # Use web.whatsapp.com explicitly to force browser handling (Business account)
-                            wa_link = f"https://web.whatsapp.com/send?phone={phone_number}&text={encoded_msg}"
-                        else:
-                             # Fallback if no phone
-                             wa_link = f"https://web.whatsapp.com/send?text={encoded_msg}"
-
-                        # Modern DataFrame with Width Control
-                        dept_data.append({"Nombre": m.name, "WhatsApp": wa_link})
+                    _wa_m_lbl = current_month_name if int(current_year) == today_col.year else f"{current_month_name} {current_year}"
+                    for p_it in pending_members:
+                        wa_link = _ba_res.build_whatsapp_cobro_url(
+                            member_name=p_it["name"],
+                            phone=p_it.get("phone"),
+                            month_text=_wa_m_lbl,
+                            is_overdue=bool(_res_m_entry["is_past"]),
+                        )
+                        dept_data.append({"Nombre": p_it["name"], "WhatsApp": wa_link})
                         
                     df_dept = pd.DataFrame(dept_data)
                     
@@ -1717,12 +1713,13 @@ elif page == "Socios":
 
 # --- PAGE: CONTABILIDAD · PAGOS Y MENSUALIDADES ---
 elif page == "Contabilidad" and _active_cont_subtab == "pagos":
+    import html as _html_pay
+    import billing_alerts as _ba_pay
     from annual_finance_report import MONTHS_ORDER as _PAY_MONTHS, colombia_today as _pay_today
 
-    st.header("💰 Registrar Pago")
-    
     session = SessionLocal()
-    now_yr_pay = _pay_today().year
+    today_pay = _pay_today()
+    now_yr_pay = today_pay.year
     pay_year_options = list(range(min(2025, now_yr_pay - 1), max(2030, now_yr_pay + 4) + 1))
     if "pay_selected_year" not in st.session_state or st.session_state["pay_selected_year"] not in pay_year_options:
         st.session_state["pay_selected_year"] = now_yr_pay
@@ -1730,12 +1727,37 @@ elif page == "Contabilidad" and _active_cont_subtab == "pagos":
     def _jump_pay_year(target_yr: int):
         st.session_state["pay_selected_year"] = target_yr
 
+    # --- 1. RECORDATORIO EN ROJO AL PRINCIPIO: DEUDORES DE MESES ANTERIORES (NO MES ACTUAL) ---
+    past_due_by_mid = {}
+    try:
+        past_due_pagos = _ba_pay.get_past_due_members(session, today=today_pay)
+        for _pd_it in past_due_pagos:
+            past_due_by_mid[int(_pd_it["member_id"])] = _pd_it
+        _ba_pay.render_past_due_red_banner(
+            past_due_items=past_due_pagos,
+            today=today_pay,
+            on_quick_pay=_open_quick_payment,
+            key_prefix="pagos_top_overdue",
+            show_empty_ok=True,
+        )
+    except Exception as _e_ov_pay:
+        session.rollback()
+        st.caption(f"Nota: No se pudo verificar cartera de meses anteriores ({_e_ov_pay})")
+
+    st.header("💰 Registrar Pago")
+
+    _prefill_notice = st.session_state.pop("pay_prefill_notice", None)
+    if _prefill_notice:
+        st.info(f"⚡ Formulario precargado para: **{_prefill_notice}** — verifica el monto y haz clic en **Registrar Transacción**.")
+
     col1, col2 = st.columns(2)
     
     months_list = list(_PAY_MONTHS)
     
     members = session.query(Member).filter(Member.active == True).order_by(Member.name).all()
     member_names = ["+ Agregar Nuevo Socio..."] + [m.name for m in members]
+    if "pay_sel_member" in st.session_state and st.session_state["pay_sel_member"] not in member_names:
+        st.session_state["pay_sel_member"] = member_names[0]
     
     with col1:
         selected_member_ui = st.selectbox("Seleccionar Socio", member_names, key="pay_sel_member")
@@ -1828,10 +1850,13 @@ elif page == "Contabilidad" and _active_cont_subtab == "pagos":
                 )
             start_month = None
         else:
+            _m_widget_key = f"pay_start_month_{ath_key}_{selected_pay_year}"
+            if _m_widget_key in st.session_state and st.session_state[_m_widget_key] not in available_months:
+                del st.session_state[_m_widget_key]
             start_month = st.selectbox(
                 f"Mes de Inicio ({selected_pay_year} · Disponibles)",
                 available_months,
-                key=f"pay_start_month_{ath_key}_{selected_pay_year}",
+                key=_m_widget_key,
             )
         
     with col4:
@@ -1905,7 +1930,217 @@ elif page == "Contabilidad" and _active_cont_subtab == "pagos":
             time.sleep(0.5)
             session.close()
             st.rerun()
-            
+
+    # --- 2. PENDIENTES DE PAGO POR MES (CONTROL MENSUAL EN LA MISMA PESTAÑA) ---
+    st.markdown("---")
+    st.subheader("📋 Pendientes de Pago por Mes")
+    st.caption(
+        "Control directo de mensualidades pendientes mes a mes (por defecto muestra el mes actual). "
+        "Envía recordatorio por WhatsApp o carga el pago en 1 clic al formulario de arriba."
+    )
+
+    try:
+        _pend_groups_opts = ["Todos"] + sorted(
+            {str(m.group) for m in members if getattr(m, "group", None)}
+        )
+        _pend_yr_opts = list(range(min(2026, now_yr_pay), max(2030, now_yr_pay + 2) + 1))
+        if "pay_pend_year" not in st.session_state or st.session_state["pay_pend_year"] not in _pend_yr_opts:
+            st.session_state["pay_pend_year"] = now_yr_pay
+
+        fp1, fp2, fp3 = st.columns([1.0, 1.4, 1.3])
+        with fp1:
+            pend_year = st.selectbox("📅 Año:", _pend_yr_opts, key="pay_pend_year")
+        with fp2:
+            _def_pend_m_idx = (today_pay.month - 1) if pend_year == today_pay.year else 0
+            _pend_m_key = f"pay_pend_month_{pend_year}"
+            if _pend_m_key not in st.session_state or st.session_state[_pend_m_key] not in months_list:
+                st.session_state[_pend_m_key] = months_list[_def_pend_m_idx]
+            pend_month = st.selectbox("🗓️ Mes a revisar:", months_list, key=_pend_m_key)
+        with fp3:
+            pend_group = st.selectbox("👥 Grupo:", _pend_groups_opts, key="pay_pend_group")
+
+        monthly_summary = _ba_pay.get_monthly_pending_summary(
+            session,
+            year=int(pend_year),
+            selected_group=pend_group,
+            today=today_pay,
+        )
+
+        # Franja visual de los 12 meses del año (rojo = pasado con deuda, ámbar = mes actual con pendientes, verde = al día)
+        _tiles_html_parts = []
+        for _me in monthly_summary["months"]:
+            _m_nm = _me["month"]
+            _p_cnt = int(_me["pending_count"])
+            _is_sel = (_m_nm == pend_month)
+            if _me["is_past"]:
+                if _p_cnt > 0:
+                    _bg = "rgba(220,38,38,0.22)"
+                    _bd = "#00EEFF" if _is_sel else "#FF4B4B"
+                    _txt_c = "#FCA5A5"
+                    _sub = f"🔴 {_p_cnt} pend."
+                else:
+                    _bg = "rgba(0,255,136,0.10)"
+                    _bd = "#00EEFF" if _is_sel else "rgba(0,255,136,0.40)"
+                    _txt_c = "#00FF88"
+                    _sub = "✅ Al día"
+            elif _me["is_current"]:
+                if _p_cnt > 0:
+                    _bg = "rgba(245,158,11,0.20)"
+                    _bd = "#00EEFF" if _is_sel else "#F59E0B"
+                    _txt_c = "#FCD34D"
+                    _sub = f"⏳ {_p_cnt} pend."
+                else:
+                    _bg = "rgba(0,255,136,0.14)"
+                    _bd = "#00EEFF" if _is_sel else "#00FF88"
+                    _txt_c = "#00FF88"
+                    _sub = "✅ Al día"
+            else:
+                _bg = "rgba(148,163,184,0.08)"
+                _bd = "#00EEFF" if _is_sel else "rgba(148,163,184,0.25)"
+                _txt_c = "#94A3B8"
+                _sub = f"{_p_cnt} pend." if _p_cnt > 0 else "✅ 0"
+
+            _shadow = "box-shadow:0 0 0 2px rgba(0,238,255,0.35);" if _is_sel else ""
+            _tag_cur = " · HOY" if _me["is_current"] else ""
+            _tiles_html_parts.append(
+                f"<div style='background:{_bg}; border:1.5px solid {_bd}; border-radius:9px; "
+                f"padding:6px 5px; text-align:center; {_shadow}'>"
+                f"<div style='color:#E2E8F0 !important; font-weight:800; font-size:0.74rem;'>"
+                f"{_m_nm[:3]}{_tag_cur}</div>"
+                f"<div style='color:{_txt_c} !important; font-weight:800; font-size:0.72rem; margin-top:2px;'>"
+                f"{_sub}</div>"
+                f"</div>"
+            )
+        st.markdown(
+            "<div style='display:grid; grid-template-columns:repeat(auto-fit, minmax(92px, 1fr)); gap:6px; margin:6px 0 12px 0;'>"
+            + "".join(_tiles_html_parts)
+            + "</div>",
+            unsafe_allow_html=True,
+        )
+
+        sel_m_info = monthly_summary["by_month"][pend_month]
+        sel_pending_list = sel_m_info["pending_members"]
+
+        km1, km2, km3 = st.columns(3)
+        km1.metric(
+            f"⏳ Pendientes ({pend_month})",
+            sel_m_info["pending_count"],
+            delta_color="inverse" if sel_m_info["pending_count"] > 0 else "normal",
+        )
+        km2.metric(
+            f"✅ Pagados ({pend_month})",
+            f"{sel_m_info['paid_count']} / {sel_m_info['obligated_count']}",
+        )
+        km3.metric("📊 Cumplimiento", f"{sel_m_info['compliance_pct']:.1f}%")
+
+        # Alerta según día del mes (solo cuando se revisa el mes calendario actual con pendientes)
+        if sel_m_info["is_current"] and sel_pending_list:
+            if today_pay.day > 10:
+                st.error(f"🚨 **Alerta de Cobro ({pend_month}):** Estamos a día {today_pay.day} y hay **{len(sel_pending_list)}** pendientes del mes actual.")
+            elif today_pay.day > 5:
+                st.warning(f"⏳ Estamos a día {today_pay.day}. Recuerda enviar los recordatorios de **{pend_month}**.")
+        elif sel_m_info["is_past"] and sel_pending_list:
+            st.error(f"🔴 **Mes Anterior Vencido ({pend_month} {pend_year}):** Hay **{len(sel_pending_list)}** deportista(s) aún pendientes de pago en este mes.")
+
+        if sel_pending_list:
+            _pend_search = ""
+            if len(sel_pending_list) > 5:
+                _pend_search = st.text_input(
+                    "🔎 Filtrar pendiente por nombre:",
+                    "",
+                    key=f"pay_pend_search_{pend_year}_{pend_month}",
+                    placeholder="Escribe el nombre del deportista...",
+                ).strip().upper()
+
+            filtered_pending = [
+                it for it in sel_pending_list
+                if (not _pend_search or _pend_search in str(it["name"]).upper())
+            ]
+
+            if not filtered_pending:
+                st.info("No hay pendientes que coincidan con ese filtro.")
+            else:
+                ph1, ph2, ph3, ph4 = st.columns([2.4, 2.0, 1.15, 1.35])
+                ph1.markdown("**👤 Deportista Pendiente**")
+                ph2.markdown("**📌 Estado**")
+                ph3.markdown("**📲 WhatsApp**")
+                ph4.markdown("**💳 Acción**")
+                st.markdown("<hr style='margin:4px 0 8px 0; border-color:rgba(0,238,255,0.28);'>", unsafe_allow_html=True)
+
+                for idx_p, p_item in enumerate(filtered_pending):
+                    p_name = str(p_item["name"])
+                    p_grp = str(p_item["group"])
+                    p_id = int(p_item["member_id"])
+                    p_amt = p_item.get("last_amount")
+                    p_amt_txt = f" · Ref: ${p_amt:,.0f}" if p_amt else ""
+
+                    # Verificar si además debe meses anteriores (para visibilidad total)
+                    extra_ov = past_due_by_mid.get(p_id)
+                    extra_ov_html = ""
+                    if extra_ov and not sel_m_info["is_past"]:
+                        ov_lbls = [x["label"] for x in extra_ov["overdue_months"]]
+                        extra_ov_html = (
+                            f"<br><span style='color:#FF4B4B !important; font-weight:800; font-size:0.72rem;'>"
+                            f"🔴 También debe mes(es) anterior(es): {_html_pay.escape(_ba_pay.format_months_spanish(ov_lbls))}</span>"
+                        )
+
+                    if sel_m_info["is_past"]:
+                        st_badge = (
+                            f"<span style='background:rgba(255,75,75,0.20); border:1px solid #FF4B4B; "
+                            f"border-radius:999px; padding:3px 10px; color:#FCA5A5 !important; font-weight:800; font-size:0.75rem;'>"
+                            f"🔴 Atrasado ({pend_month})</span>"
+                        )
+                    elif sel_m_info["is_current"]:
+                        st_badge = (
+                            f"<span style='background:rgba(245,158,11,0.18); border:1px solid #F59E0B; "
+                            f"border-radius:999px; padding:3px 10px; color:#FCD34D !important; font-weight:800; font-size:0.75rem;'>"
+                            f"⏳ Pendiente Mes Actual</span>"
+                        )
+                    else:
+                        st_badge = (
+                            f"<span style='background:rgba(51,193,255,0.15); border:1px solid #33C1FF; "
+                            f"border-radius:999px; padding:3px 10px; color:#7DD3FC !important; font-weight:700; font-size:0.75rem;'>"
+                            f"🗓️ Pendiente ({pend_month})</span>"
+                        )
+
+                    wa_month_lbl = pend_month if int(pend_year) == today_pay.year else f"{pend_month} {pend_year}"
+                    wa_url_p = _ba_pay.build_whatsapp_cobro_url(
+                        member_name=p_name,
+                        phone=p_item.get("phone"),
+                        month_text=wa_month_lbl,
+                        is_overdue=bool(sel_m_info["is_past"]),
+                    )
+
+                    pc1, pc2, pc3, pc4 = st.columns([2.4, 2.0, 1.15, 1.35], vertical_alignment="center")
+                    with pc1:
+                        st.markdown(
+                            f"**{_html_pay.escape(p_name)}**<br>"
+                            f"<span style='color:#94A3B8 !important; font-size:0.74rem;'>"
+                            f"Grupo: {_html_pay.escape(p_grp)}{_html_pay.escape(p_amt_txt)}</span>"
+                            + extra_ov_html,
+                            unsafe_allow_html=True,
+                        )
+                    with pc2:
+                        st.markdown(st_badge, unsafe_allow_html=True)
+                    with pc3:
+                        st.link_button("📲 Cobrar", wa_url_p, use_container_width=True)
+                    with pc4:
+                        st.button(
+                            "💳 Cargar Pago",
+                            key=f"pay_pend_load_{p_id}_{pend_year}_{pend_month}_{idx_p}",
+                            on_click=_open_quick_payment,
+                            args=(p_name, p_id, int(pend_year), pend_month),
+                            use_container_width=True,
+                            help=f"Precargar {p_name} ({pend_month} {pend_year}) en Registrar Pago arriba",
+                        )
+                    if idx_p < len(filtered_pending) - 1:
+                        st.markdown("<hr style='margin:4px 0 6px 0; border-color:rgba(255,255,255,0.08);'>", unsafe_allow_html=True)
+        else:
+            st.success(f"🎉 ¡Todos los deportistas activos están al día en **{pend_month} {pend_year}**!")
+    except Exception as _e_pend_pay:
+        session.rollback()
+        st.error(f"⚠️ No se pudieron cargar los pendientes del mes: {_e_pend_pay}")
+
     # --- HISTORIAL Y ANULACIÓN ---
     st.markdown("---")
     c_hp1, c_hp2 = st.columns([2.2, 1])
