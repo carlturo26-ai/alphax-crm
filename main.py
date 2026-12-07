@@ -537,7 +537,11 @@ def _get_billing_alerts():
     """Importa billing_alerts asegurando recarga en caliente en Streamlit Cloud."""
     import importlib as _imp_ba
     import billing_alerts as _ba_mod
-    if not hasattr(_ba_mod, "list_waived_months") or not hasattr(_ba_mod, "waive_member_months"):
+    if (
+        not hasattr(_ba_mod, "list_waived_months")
+        or not hasattr(_ba_mod, "waive_member_months")
+        or not hasattr(_ba_mod, "render_compact_pending_card")
+    ):
         _ba_mod = _imp_ba.reload(_ba_mod)
     return _ba_mod
 
@@ -2087,7 +2091,7 @@ elif page == "Contabilidad" and _active_cont_subtab == "pagos":
                 f"</div>"
             )
         st.markdown(
-            "<div style='display:grid; grid-template-columns:repeat(auto-fit, minmax(92px, 1fr)); gap:6px; margin:6px 0 12px 0;'>"
+            "<div class='ax-months-grid'>"
             + "".join(_tiles_html_parts)
             + "</div>",
             unsafe_allow_html=True,
@@ -2138,48 +2142,28 @@ elif page == "Contabilidad" and _active_cont_subtab == "pagos":
             if not filtered_pending:
                 st.info("No hay pendientes que coincidan con ese filtro.")
             else:
-                ph1, ph2, ph3, ph4, ph5 = st.columns([2.2, 1.75, 1.0, 1.2, 1.15])
-                ph1.markdown("**👤 Deportista Pendiente**")
-                ph2.markdown("**📌 Estado**")
-                ph3.markdown("**📲 Cobro**")
-                ph4.markdown("**💳 Pagar**")
-                ph5.markdown("**⏸️ Pausa**")
-                st.markdown("<hr style='margin:4px 0 8px 0; border-color:rgba(0,238,255,0.28);'>", unsafe_allow_html=True)
-
+                _ba_pay.inject_billing_compact_css()
                 for idx_p, p_item in enumerate(filtered_pending):
                     p_name = str(p_item["name"])
-                    p_grp = str(p_item["group"])
                     p_id = int(p_item["member_id"])
-                    p_amt = p_item.get("last_amount")
-                    p_amt_txt = f" · Ref: ${p_amt:,.0f}" if p_amt else ""
-
-                    # Verificar si además debe meses anteriores (para visibilidad total)
-                    extra_ov = past_due_by_mid.get(p_id)
-                    extra_ov_html = ""
-                    if extra_ov and not sel_m_info["is_past"]:
-                        ov_lbls = [x["label"] for x in extra_ov["overdue_months"]]
-                        extra_ov_html = (
-                            f"<br><span style='color:#FF4B4B !important; font-weight:800; font-size:0.72rem;'>"
-                            f"🔴 También debe mes(es) anterior(es): {_html_pay.escape(_ba_pay.format_months_spanish(ov_lbls))}</span>"
-                        )
 
                     if sel_m_info["is_past"]:
                         st_badge = (
                             f"<span style='background:rgba(255,75,75,0.20); border:1px solid #FF4B4B; "
-                            f"border-radius:999px; padding:3px 10px; color:#FCA5A5 !important; font-weight:800; font-size:0.75rem;'>"
-                            f"🔴 Atrasado ({pend_month})</span>"
+                            f"border-radius:999px; padding:1px 7px; color:#FCA5A5 !important; font-weight:800; font-size:0.69rem; white-space:nowrap;'>"
+                            f"🔴 Atrasado ({pend_month[:3]})</span>"
                         )
                     elif sel_m_info["is_current"]:
                         st_badge = (
-                            f"<span style='background:rgba(245,158,11,0.18); border:1px solid #F59E0B; "
-                            f"border-radius:999px; padding:3px 10px; color:#FCD34D !important; font-weight:800; font-size:0.75rem;'>"
-                            f"⏳ Pendiente Mes Actual</span>"
+                            "<span style='background:rgba(245,158,11,0.18); border:1px solid #F59E0B; "
+                            "border-radius:999px; padding:1px 7px; color:#FCD34D !important; font-weight:800; font-size:0.69rem; white-space:nowrap;'>"
+                            "⏳ Pendiente mes actual</span>"
                         )
                     else:
                         st_badge = (
                             f"<span style='background:rgba(51,193,255,0.15); border:1px solid #33C1FF; "
-                            f"border-radius:999px; padding:3px 10px; color:#7DD3FC !important; font-weight:700; font-size:0.75rem;'>"
-                            f"🗓️ Pendiente ({pend_month})</span>"
+                            f"border-radius:999px; padding:1px 7px; color:#7DD3FC !important; font-weight:700; font-size:0.69rem; white-space:nowrap;'>"
+                            f"🗓️ Pendiente ({pend_month[:3]})</span>"
                         )
 
                     wa_month_lbl = pend_month if int(pend_year) == today_pay.year else f"{pend_month} {pend_year}"
@@ -2190,39 +2174,21 @@ elif page == "Contabilidad" and _active_cont_subtab == "pagos":
                         is_overdue=bool(sel_m_info["is_past"]),
                     )
 
-                    pc1, pc2, pc3, pc4, pc5 = st.columns([2.2, 1.75, 1.0, 1.2, 1.15], vertical_alignment="center")
-                    with pc1:
-                        st.markdown(
-                            f"**{_html_pay.escape(p_name)}**<br>"
-                            f"<span style='color:#94A3B8 !important; font-size:0.74rem;'>"
-                            f"Grupo: {_html_pay.escape(p_grp)}{_html_pay.escape(p_amt_txt)}</span>"
-                            + extra_ov_html,
-                            unsafe_allow_html=True,
-                        )
-                    with pc2:
-                        st.markdown(st_badge, unsafe_allow_html=True)
-                    with pc3:
-                        st.link_button("📲 Cobrar", wa_url_p, use_container_width=True)
-                    with pc4:
-                        st.button(
-                            "💳 Cargar Pago",
-                            key=f"pay_pend_load_{p_id}_{pend_year}_{pend_month}_{idx_p}",
-                            on_click=_open_quick_payment,
-                            args=(p_name, p_id, int(pend_year), pend_month),
-                            use_container_width=True,
-                            help=f"Precargar {p_name} ({pend_month} {pend_year}) en Registrar Pago arriba",
-                        )
-                    with pc5:
-                        st.button(
-                            "⏸️ Suspendió",
-                            key=f"pay_pend_waive_{p_id}_{pend_year}_{pend_month}_{idx_p}",
-                            on_click=_waive_member_months_cb,
-                            args=(p_name, p_id, [(int(pend_year), pend_month)], "Suspendido"),
-                            use_container_width=True,
-                            help=f"Marcar {pend_month} {pend_year} como Suspendido / No cobrar para {p_name} ($0, no afecta ingresos)",
-                        )
-                    if idx_p < len(filtered_pending) - 1:
-                        st.markdown("<hr style='margin:4px 0 6px 0; border-color:rgba(255,255,255,0.08);'>", unsafe_allow_html=True)
+                    _ba_pay.render_compact_pending_card(
+                        member_name=p_name,
+                        member_id=p_id,
+                        status_html=st_badge,
+                        wa_url=wa_url_p,
+                        pay_year=int(pend_year),
+                        pay_month=pend_month,
+                        waive_pairs=[(int(pend_year), pend_month)],
+                        on_quick_pay=_open_quick_payment,
+                        on_waive=_waive_member_months_cb,
+                        key_prefix=f"pay_pend_{idx_p}",
+                        is_red=bool(sel_m_info["is_past"]),
+                        pay_label="💳 Cargar pago",
+                        waive_help=f"Marcar {pend_month} {pend_year} como Suspendido / No cobrar ($0)",
+                    )
         else:
             st.success(f"🎉 ¡Todos los deportistas activos están al día en **{pend_month} {pend_year}**!")
 

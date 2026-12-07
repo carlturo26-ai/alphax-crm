@@ -498,6 +498,195 @@ def build_whatsapp_cobro_url(
     return f"https://web.whatsapp.com/send?text={encoded_msg}"
 
 
+def inject_billing_compact_css() -> None:
+    """Inyecta CSS compacto y responsive (desktop 1 fila fina / móvil 2 filas con botones lado a lado)."""
+    st.markdown(
+        """
+        <style>
+        /* Tarjeta compacta de deportista pendiente o atrasado */
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) {
+            padding: 6px 10px !important;
+            margin-bottom: 5px !important;
+            border-radius: 10px !important;
+            border: 1px solid rgba(148, 163, 184, 0.22) !important;
+            background: rgba(16, 23, 38, 0.72) !important;
+        }
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card-red) {
+            border: 1px solid rgba(255, 75, 75, 0.48) !important;
+            border-left: 3.5px solid #FF4B4B !important;
+            background: rgba(220, 38, 38, 0.08) !important;
+        }
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) div[data-testid="stVerticalBlock"] {
+            gap: 0.15rem !important;
+        }
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) div[data-testid="stMarkdownContainer"] p {
+            margin-bottom: 0 !important;
+        }
+        /* Botones delgados dentro de las tarjetas de cobro */
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) div[data-testid="stButton"] button,
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) div[data-testid="stLinkButton"] a {
+            min-height: 30px !important;
+            height: 30px !important;
+            padding: 2px 7px !important;
+            border-radius: 8px !important;
+            font-size: 0.75rem !important;
+            line-height: 1.1 !important;
+            white-space: nowrap !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+        }
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) div[data-testid="stButton"] button p,
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) div[data-testid="stLinkButton"] a p {
+            font-size: 0.75rem !important;
+            line-height: 1.1 !important;
+            margin: 0 !important;
+        }
+        .ax-pay-head {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px;
+            line-height: 1.25;
+        }
+        .ax-pay-name {
+            color: #F8FAFC !important;
+            font-weight: 800;
+            font-size: 0.86rem;
+            letter-spacing: 0.1px;
+        }
+        .ax-pay-name-red {
+            color: #FFE4E6 !important;
+            font-weight: 800;
+            font-size: 0.86rem;
+        }
+        /* Mapa de 12 meses compacto y responsive */
+        .ax-months-grid {
+            display: grid;
+            grid-template-columns: repeat(12, minmax(0, 1fr));
+            gap: 5px;
+            margin: 4px 0 10px 0;
+        }
+        @media (max-width: 1024px) {
+            .ax-months-grid {
+                grid-template-columns: repeat(6, minmax(0, 1fr));
+            }
+        }
+        @media (max-width: 768px) {
+            .ax-months-grid {
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+                gap: 4px;
+            }
+            /* En móvil: fila 1 = nombre + estado (100%); fila 2 = 3 botones compactos lado a lado sin cortarse */
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) {
+                padding: 7px 8px !important;
+                margin-bottom: 6px !important;
+            }
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) div[data-testid="stHorizontalBlock"] {
+                display: flex !important;
+                flex-direction: row !important;
+                flex-wrap: wrap !important;
+                gap: 6px !important;
+                align-items: center !important;
+            }
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:first-child {
+                flex: 1 0 100% !important;
+                width: 100% !important;
+                min-width: 100% !important;
+            }
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(2) {
+                flex: 0.92 1 0% !important;
+                min-width: 0 !important;
+                width: auto !important;
+            }
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(3) {
+                flex: 1.25 1 0% !important;
+                min-width: 0 !important;
+                width: auto !important;
+            }
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(4) {
+                flex: 1.05 1 0% !important;
+                min-width: 0 !important;
+                width: auto !important;
+            }
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) div[data-testid="stButton"] button,
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) div[data-testid="stLinkButton"] a {
+                min-height: 31px !important;
+                height: 31px !important;
+                padding: 2px 4px !important;
+                font-size: 0.71rem !important;
+            }
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) div[data-testid="stButton"] button p,
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ax-pay-card) div[data-testid="stLinkButton"] a p {
+                font-size: 0.71rem !important;
+            }
+            .ax-pay-name, .ax-pay-name-red {
+                font-size: 0.82rem;
+            }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_compact_pending_card(
+    member_name: str,
+    member_id: int,
+    status_html: str,
+    wa_url: str,
+    pay_year: int,
+    pay_month: str,
+    waive_pairs: List[Tuple[int, str]],
+    on_quick_pay: Optional[Callable[[str, int, int, str], None]],
+    on_waive: Optional[Callable[[str, int, List[Tuple[int, str]]], None]],
+    key_prefix: str,
+    is_red: bool = False,
+    pay_label: str = "💳 Cargar pago",
+    waive_help: str = "Marcar como Suspendido / No cobrar ($0)",
+) -> None:
+    """Renderiza una tarjeta ultracompacta (solo nombre + estado + 3 botones) adaptada a móvil y desktop."""
+    card_cls = "ax-pay-card ax-pay-card-red" if is_red else "ax-pay-card"
+    name_cls = "ax-pay-name-red" if is_red else "ax-pay-name"
+
+    with st.container(border=True):
+        if on_waive is not None:
+            c_info, c_wa, c_pay, c_pause = st.columns([2.7, 0.95, 1.2, 1.05], gap="small", vertical_alignment="center")
+        else:
+            c_info, c_wa, c_pay = st.columns([2.9, 1.05, 1.25], gap="small", vertical_alignment="center")
+            c_pause = None
+
+        with c_info:
+            st.markdown(
+                f"<div class='{card_cls} ax-pay-head'>"
+                f"<span class='{name_cls}'>{_html.escape(str(member_name))}</span>"
+                f"{status_html}"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+        with c_wa:
+            st.link_button("📲 Cobrar", wa_url, use_container_width=True)
+        with c_pay:
+            if on_quick_pay is not None:
+                st.button(
+                    pay_label,
+                    key=f"{key_prefix}_pay_{member_id}_{pay_year}_{pay_month}",
+                    on_click=on_quick_pay,
+                    args=(str(member_name), int(member_id), int(pay_year), str(pay_month)),
+                    use_container_width=True,
+                    help=f"Cargar pago de {member_name} ({pay_month} {pay_year})",
+                )
+        if c_pause is not None and on_waive is not None:
+            with c_pause:
+                st.button(
+                    "⏸️ Suspendió",
+                    key=f"{key_prefix}_waive_{member_id}_{pay_year}_{pay_month}",
+                    on_click=on_waive,
+                    args=(str(member_name), int(member_id), list(waive_pairs)),
+                    use_container_width=True,
+                    help=waive_help,
+                )
+
+
 def render_past_due_red_banner(
     past_due_items: List[Dict],
     today: Optional[date] = None,
@@ -512,16 +701,17 @@ def render_past_due_red_banner(
     """
     ref_today = today or colombia_today()
     cur_month_lbl = MONTHS_ORDER[ref_today.month - 1]
+    inject_billing_compact_css()
 
     if not past_due_items:
         if show_empty_ok:
             st.markdown(
-                f"<div style='background:rgba(0,255,136,0.10); border:1px solid rgba(0,255,136,0.40); "
-                f"border-radius:10px; padding:10px 14px; margin-bottom:12px;'>"
-                f"<span style='color:#00FF88 !important; font-weight:800; font-size:0.90rem;'>"
+                f"<div style='background:rgba(0,255,136,0.10); border:1px solid rgba(0,255,136,0.38); "
+                f"border-radius:9px; padding:8px 12px; margin-bottom:10px;'>"
+                f"<span style='color:#00FF88 !important; font-weight:800; font-size:0.84rem;'>"
                 f"✅ Al día con meses anteriores</span> "
-                f"<span style='color:#CBD5E1 !important; font-size:0.84rem;'>"
-                f"— Ningún deportista activo tiene mensualidades vencidas previas a <b>{cur_month_lbl} {ref_today.year}</b>."
+                f"<span style='color:#CBD5E1 !important; font-size:0.80rem;'>"
+                f"(sin deudas previas a <b>{cur_month_lbl} {ref_today.year}</b>)."
                 f"</span></div>",
                 unsafe_allow_html=True,
             )
@@ -529,46 +719,41 @@ def render_past_due_red_banner(
 
     total_athletes = len(past_due_items)
     total_months_owed = sum(int(it["overdue_count"]) for it in past_due_items)
-    ath_word = "deportista debe" if total_athletes == 1 else "deportistas deben"
-    m_word = "mensualidad atrasada" if total_months_owed == 1 else "mensualidades atrasadas"
+    ath_word = "deportista" if total_athletes == 1 else "deportistas"
+    m_word = "mes atrasado" if total_months_owed == 1 else "meses atrasados"
 
     st.markdown(
-        f"<div style='background:linear-gradient(135deg, rgba(220,38,38,0.22), rgba(153,27,27,0.16)); "
-        f"border:2px solid #FF4B4B; border-left:6px solid #FF2E2E; border-radius:12px; "
-        f"padding:14px 16px; margin:8px 0 12px 0; box-shadow:0 4px 18px rgba(255,75,75,0.16);'>"
-        f"<div style='display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;'>"
-        f"<div style='color:#FF4B4B !important; font-weight:900; font-size:1.05rem; letter-spacing:0.2px;'>"
-        f"🚨 RECORDATORIO EN ROJO · DEUDAS DE MESES ANTERIORES</div>"
-        f"<span style='background:#DC2626; color:#FFFFFF !important; font-weight:800; font-size:0.78rem; "
-        f"padding:3px 10px; border-radius:999px;'>"
+        f"<div style='background:linear-gradient(135deg, rgba(220,38,38,0.22), rgba(153,27,27,0.14)); "
+        f"border:1.5px solid #FF4B4B; border-left:5px solid #FF2E2E; border-radius:10px; "
+        f"padding:10px 12px; margin:6px 0 8px 0;'>"
+        f"<div style='display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;'>"
+        f"<div style='color:#FF4B4B !important; font-weight:900; font-size:0.94rem;'>"
+        f"🚨 DEUDAS DE MESES ANTERIORES</div>"
+        f"<span style='background:#DC2626; color:#FFFFFF !important; font-weight:800; font-size:0.74rem; "
+        f"padding:2px 9px; border-radius:999px;'>"
         f"{total_athletes} {ath_word} · {total_months_owed} {m_word}</span>"
         f"</div>"
-        f"<div style='color:#FECACA !important; font-size:0.82rem; margin-top:5px;'>"
-        f"Solo muestra mensualidades vencidas de <b>meses pasados</b> (no incluye el mes actual: "
-        f"<b>{cur_month_lbl} {ref_today.year}</b>). Si un deportista suspendió el servicio en esos meses y volvió después, "
-        f"usa <b>⏸️ Suspendió</b> para no cobrarle esos meses."
+        f"<div style='color:#FECACA !important; font-size:0.77rem; margin-top:3px;'>"
+        f"Solo meses pasados (no incluye <b>{cur_month_lbl}</b>). Si pausó el servicio usa <b>⏸️ Suspendió</b>."
         f"</div>"
         f"</div>",
         unsafe_allow_html=True,
     )
 
-    # Lista accionable en rojo para cada deportista con deuda de meses anteriores
+    # Lista ultracompacta en rojo (solo nombre + meses vencidos + 3 botones)
     for idx_it, item in enumerate(past_due_items):
         m_name = str(item["name"])
-        m_grp = str(item["group"])
         m_id = int(item["member_id"])
         ov_list = item["overdue_months"]
         ov_labels = [x["label"] for x in ov_list]
         ov_pairs = [(int(x["year"]), str(x["month"])) for x in ov_list]
         months_text = format_months_spanish(ov_labels)
-        last_amt = item.get("last_amount")
-        est_txt = f" · Tarifa ref: ${last_amt:,.0f}" if last_amt else ""
 
-        pills_html = " ".join(
+        pills_html = "".join(
             f"<span style='background:rgba(255,75,75,0.22); border:1px solid #FF4B4B; "
-            f"border-radius:999px; padding:2px 9px; color:#FCA5A5 !important; font-weight:800; "
-            f"font-size:0.74rem; display:inline-block; margin:2px 3px 2px 0;'>"
-            f"🔴 {_html.escape(lbl)}</span>"
+            f"border-radius:999px; padding:1px 7px; color:#FCA5A5 !important; font-weight:800; "
+            f"font-size:0.69rem; white-space:nowrap;'>"
+            f"🔴 {_html.escape(lbl[:3] if len(lbl) > 4 and ' ' not in lbl else lbl)}</span>"
             for lbl in ov_labels
         )
 
@@ -579,50 +764,18 @@ def render_past_due_red_banner(
             is_overdue=True,
         )
 
-        if on_waive_overdue is not None:
-            c1, c2, c3, c4, c5 = st.columns([2.0, 2.2, 1.0, 1.15, 1.15], vertical_alignment="center")
-        else:
-            c1, c2, c3, c4 = st.columns([2.1, 2.5, 1.15, 1.25], vertical_alignment="center")
-            c5 = None
-
-        with c1:
-            st.markdown(
-                f"<div style='border-left:3px solid #FF4B4B; padding-left:9px; line-height:1.28;'>"
-                f"<span style='color:#FFE4E6 !important; font-weight:800; font-size:0.90rem;'>"
-                f"{_html.escape(m_name)}</span><br>"
-                f"<span style='color:#FCA5A5 !important; font-size:0.74rem;'>"
-                f"Grupo: {_html.escape(m_grp)}{_html.escape(est_txt)}</span>"
-                f"</div>",
-                unsafe_allow_html=True,
-            )
-        with c2:
-            st.markdown(pills_html, unsafe_allow_html=True)
-        with c3:
-            st.link_button("📲 Cobrar", wa_url, use_container_width=True)
-        with c4:
-            if on_quick_pay is not None:
-                oldest_m = str(item["oldest_month"])
-                oldest_y = int(item["oldest_year"])
-                st.button(
-                    f"💳 Pagar {oldest_m[:3]}",
-                    key=f"{key_prefix}_qpay_{m_id}_{oldest_y}_{oldest_m}_{idx_it}",
-                    on_click=on_quick_pay,
-                    args=(m_name, m_id, oldest_y, oldest_m),
-                    use_container_width=True,
-                    help=f"Cargar pago de {m_name} para {oldest_m} {oldest_y}",
-                )
-        if c5 is not None and on_waive_overdue is not None:
-            with c5:
-                st.button(
-                    "⏸️ Suspendió",
-                    key=f"{key_prefix}_waive_{m_id}_{idx_it}",
-                    on_click=on_waive_overdue,
-                    args=(m_name, m_id, ov_pairs),
-                    use_container_width=True,
-                    help=f"Marcar {months_text} como Suspendido / No cobrar (monto $0, no afecta ingresos)",
-                )
-        if idx_it < len(past_due_items) - 1:
-            st.markdown(
-                "<hr style='margin:4px 0 6px 0; border-color:rgba(255,75,75,0.22);'>",
-                unsafe_allow_html=True,
-            )
+        render_compact_pending_card(
+            member_name=m_name,
+            member_id=m_id,
+            status_html=pills_html,
+            wa_url=wa_url,
+            pay_year=int(item["oldest_year"]),
+            pay_month=str(item["oldest_month"]),
+            waive_pairs=ov_pairs,
+            on_quick_pay=on_quick_pay,
+            on_waive=on_waive_overdue,
+            key_prefix=f"{key_prefix}_{idx_it}",
+            is_red=True,
+            pay_label="💳 Cargar pago",
+            waive_help=f"Marcar {months_text} como Suspendido / No cobrar ($0)",
+        )
