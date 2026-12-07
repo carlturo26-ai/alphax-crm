@@ -533,6 +533,30 @@ def _open_quick_payment(member_name: str, member_id: int, target_year: int, targ
     st.session_state["pay_prefill_notice"] = f"{member_name} · {m_up} {yr_i}"
 
 
+def _waive_member_months_cb(member_name: str, member_id: int, year_months: list, reason: str = "Suspendido"):
+    """Marca meses como Suspendido / No cobrar (WAIVED, $0) sin afectar ingresos."""
+    import billing_alerts as _ba_cb
+    s_cb = SessionLocal()
+    try:
+        waived_lbls = _ba_cb.waive_member_months(
+            s_cb,
+            member_id=int(member_id),
+            year_months=list(year_months),
+            reason=reason,
+        )
+        if waived_lbls:
+            st.cache_data.clear()
+            st.session_state["billing_waive_notice"] = (
+                f"⏸️ Meses marcados como **Suspendido (no cobrar)** para **{member_name}**: "
+                f"{_ba_cb.format_months_spanish(waived_lbls)}."
+            )
+    except Exception as _e_w:
+        s_cb.rollback()
+        st.session_state["billing_waive_error"] = f"No se pudo marcar la suspensión: {_e_w}"
+    finally:
+        s_cb.close()
+
+
 # --- PAGE: DASHBOARD (ALERTAS DEPORTIVAS, DOCUMENTOS Y RECORDATORIO DE PAGOS ATRASADOS) ---
 if page == "Dashboard":
     session = SessionLocal()
@@ -584,6 +608,12 @@ if page == "Dashboard":
     col4.metric("⌚ Alertas Garmin / Carga", _icu_alert_cnt, "Recuperación / Fatiga" if _icu_alert_cnt else "Todo OK", delta_color="inverse" if _icu_alert_cnt else "normal")
 
     # --- RECORDATORIO EN ROJO: DEUDORES DE MESES ANTERIORES (NO MES ACTUAL) ---
+    _w_msg_dash = st.session_state.pop("billing_waive_notice", None)
+    if _w_msg_dash:
+        st.success(_w_msg_dash)
+    _w_err_dash = st.session_state.pop("billing_waive_error", None)
+    if _w_err_dash:
+        st.error(_w_err_dash)
     try:
         import billing_alerts as _ba_dash
         from annual_finance_report import colombia_today as _dash_today
@@ -594,6 +624,7 @@ if page == "Dashboard":
                 past_due_items=_past_due_dash,
                 today=_today_dash,
                 on_quick_pay=_open_quick_payment,
+                on_waive_overdue=_waive_member_months_cb,
                 key_prefix="dash_overdue",
                 show_empty_ok=False,
             )
@@ -1577,11 +1608,19 @@ elif page == "Socios":
             key="member_editor_main"
         )
         
+        _soc_react_notice = st.session_state.pop("socios_reactivated_notice", None)
+        if _soc_react_notice:
+            st.success(_soc_react_notice)
+
         if st.button("Guardar Cambios en Directorio"):
+            import billing_alerts as _ba_soc
+            from annual_finance_report import colombia_today as _soc_today
+            _today_soc = _soc_today()
+            reactivated_notes = []
             # Update loop
             for index, row in edited_df.iterrows():
                 m_id = row["ID"]
-                m_active = row["Activo"]
+                m_active = bool(row["Activo"])
                 m_group = row["Grupo"]
                 m_phone = row["Teléfono"]
                 m_start_month = row["Mes Inicio"]
@@ -1589,6 +1628,7 @@ elif page == "Socios":
                 # Fetch and update
                 m_obj = session.query(Member).filter(Member.id == m_id).first()
                 if m_obj:
+                    was_inactive = (not bool(m_obj.active)) and m_active
                     old_start = getattr(m_obj, 'start_month', 'ENERO')
                     # Update if changed
                     if (m_obj.active != m_active) or (m_obj.group != m_group) or (m_obj.phone != m_phone) or (old_start != m_start_month):
@@ -1596,9 +1636,27 @@ elif page == "Socios":
                         m_obj.group = m_group
                         m_obj.phone = m_phone
                         m_obj.start_month = m_start_month
+                        if was_inactive:
+                            waived_m = _ba_soc.waive_past_unpaid_months_for_member(
+                                session,
+                                m_obj,
+                                today=_today_soc,
+                                reason="Suspendido (reactivado)",
+                            )
+                            if waived_m:
+                                reactivated_notes.append(
+                                    f"**{m_obj.name}** (exonerados meses previos: {_ba_soc.format_months_spanish(waived_m)})"
+                                )
             
             session.commit()
-            st.success("Cambios actualizados correctamente.")
+            st.cache_data.clear()
+            if reactivated_notes:
+                st.session_state["socios_reactivated_notice"] = (
+                    "✅ Cambios guardados. Al reactivar servicio se marcaron como **Suspendido (no cobrar)** "
+                    "los meses anteriores no pagados de: " + "; ".join(reactivated_notes) + "."
+                )
+            else:
+                st.session_state["socios_reactivated_notice"] = "✅ Cambios actualizados correctamente."
             session.close(); st.rerun()
             
         st.markdown("---")
@@ -1728,6 +1786,13 @@ elif page == "Contabilidad" and _active_cont_subtab == "pagos":
         st.session_state["pay_selected_year"] = target_yr
 
     # --- 1. RECORDATORIO EN ROJO AL PRINCIPIO: DEUDORES DE MESES ANTERIORES (NO MES ACTUAL) ---
+    _w_msg_pay = st.session_state.pop("billing_waive_notice", None)
+    if _w_msg_pay:
+        st.success(_w_msg_pay)
+    _w_err_pay = st.session_state.pop("billing_waive_error", None)
+    if _w_err_pay:
+        st.error(_w_err_pay)
+
     past_due_by_mid = {}
     try:
         past_due_pagos = _ba_pay.get_past_due_members(session, today=today_pay)
@@ -1737,6 +1802,7 @@ elif page == "Contabilidad" and _active_cont_subtab == "pagos":
             past_due_items=past_due_pagos,
             today=today_pay,
             on_quick_pay=_open_quick_payment,
+            on_waive_overdue=_waive_member_months_cb,
             key_prefix="pagos_top_overdue",
             show_empty_ok=True,
         )
@@ -1811,7 +1877,7 @@ elif page == "Contabilidad" and _active_cont_subtab == "pagos":
                     .filter(
                         Transaction.member_id == mem_obj_temp.id,
                         Transaction.year == selected_pay_year,
-                        Transaction.status == 'PAID'
+                        Transaction.status.in_(('PAID', 'WAIVED'))
                     )
                     .all()
                 )
@@ -2032,6 +2098,9 @@ elif page == "Contabilidad" and _active_cont_subtab == "pagos":
             f"{sel_m_info['paid_count']} / {sel_m_info['obligated_count']}",
         )
         km3.metric("📊 Cumplimiento", f"{sel_m_info['compliance_pct']:.1f}%")
+        if sel_m_info.get("waived_count", 0) > 0:
+            _w_c = int(sel_m_info["waived_count"])
+            st.caption(f"⏸️ {_w_c} deportista{'s' if _w_c != 1 else ''} con servicio suspendido/pausado en **{pend_month} {pend_year}** (excluido del cobro).")
 
         # Alerta según día del mes (solo cuando se revisa el mes calendario actual con pendientes)
         if sel_m_info["is_current"] and sel_pending_list:
@@ -2060,11 +2129,12 @@ elif page == "Contabilidad" and _active_cont_subtab == "pagos":
             if not filtered_pending:
                 st.info("No hay pendientes que coincidan con ese filtro.")
             else:
-                ph1, ph2, ph3, ph4 = st.columns([2.4, 2.0, 1.15, 1.35])
+                ph1, ph2, ph3, ph4, ph5 = st.columns([2.2, 1.75, 1.0, 1.2, 1.15])
                 ph1.markdown("**👤 Deportista Pendiente**")
                 ph2.markdown("**📌 Estado**")
-                ph3.markdown("**📲 WhatsApp**")
-                ph4.markdown("**💳 Acción**")
+                ph3.markdown("**📲 Cobro**")
+                ph4.markdown("**💳 Pagar**")
+                ph5.markdown("**⏸️ Pausa**")
                 st.markdown("<hr style='margin:4px 0 8px 0; border-color:rgba(0,238,255,0.28);'>", unsafe_allow_html=True)
 
                 for idx_p, p_item in enumerate(filtered_pending):
@@ -2111,7 +2181,7 @@ elif page == "Contabilidad" and _active_cont_subtab == "pagos":
                         is_overdue=bool(sel_m_info["is_past"]),
                     )
 
-                    pc1, pc2, pc3, pc4 = st.columns([2.4, 2.0, 1.15, 1.35], vertical_alignment="center")
+                    pc1, pc2, pc3, pc4, pc5 = st.columns([2.2, 1.75, 1.0, 1.2, 1.15], vertical_alignment="center")
                     with pc1:
                         st.markdown(
                             f"**{_html_pay.escape(p_name)}**<br>"
@@ -2133,10 +2203,81 @@ elif page == "Contabilidad" and _active_cont_subtab == "pagos":
                             use_container_width=True,
                             help=f"Precargar {p_name} ({pend_month} {pend_year}) en Registrar Pago arriba",
                         )
+                    with pc5:
+                        st.button(
+                            "⏸️ Suspendió",
+                            key=f"pay_pend_waive_{p_id}_{pend_year}_{pend_month}_{idx_p}",
+                            on_click=_waive_member_months_cb,
+                            args=(p_name, p_id, [(int(pend_year), pend_month)], "Suspendido"),
+                            use_container_width=True,
+                            help=f"Marcar {pend_month} {pend_year} como Suspendido / No cobrar para {p_name} ($0, no afecta ingresos)",
+                        )
                     if idx_p < len(filtered_pending) - 1:
                         st.markdown("<hr style='margin:4px 0 6px 0; border-color:rgba(255,255,255,0.08);'>", unsafe_allow_html=True)
         else:
             st.success(f"🎉 ¡Todos los deportistas activos están al día en **{pend_month} {pend_year}**!")
+
+        # --- GESTOR DE PAUSAS / MESES SUSPENDIDOS (NO COBRAR) ---
+        with st.expander(f"⏸️ Pausas / Meses Suspendidos ({pend_year}) — Marcar varios meses o revertir", expanded=False):
+            st.caption(
+                "Usa esta opción si un deportista suspendió el servicio temporalmente y luego regresó, "
+                "para exonerar uno o varios meses sin alterar sus pagos previos ni los ingresos del club ($0)."
+            )
+            if members:
+                wm_c1, wm_c2 = st.columns([1.4, 1.6])
+                with wm_c1:
+                    w_member_name = st.selectbox(
+                        "Deportista:",
+                        [m.name for m in members],
+                        key="waive_mgr_member",
+                    )
+                    w_reason = st.selectbox(
+                        "Motivo:",
+                        ["Suspendido / Pausa temporal", "Lesión / Incapacidad", "Vacaciones", "Cortesía / Beca"],
+                        key="waive_mgr_reason",
+                    )
+                with wm_c2:
+                    w_months_sel = st.multiselect(
+                        f"Meses a suspender en {pend_year} (no cobrar):",
+                        months_list,
+                        key=f"waive_mgr_months_{pend_year}",
+                    )
+                    if st.button("⏸️ Guardar Meses Suspendidos (No cobrar)", type="primary", key=f"btn_waive_mgr_{pend_year}", use_container_width=True):
+                        w_mem_obj = next((m for m in members if m.name == w_member_name), None)
+                        if not w_mem_obj or not w_months_sel:
+                            st.warning("Selecciona al menos un mes para marcar como suspendido.")
+                        else:
+                            w_pairs = [(int(pend_year), mo) for mo in w_months_sel]
+                            created_w = _ba_pay.waive_member_months(session, w_mem_obj.id, w_pairs, reason=w_reason)
+                            if created_w:
+                                st.cache_data.clear()
+                                st.session_state["billing_waive_notice"] = (
+                                    f"⏸️ Marcados como **{w_reason}** para **{w_member_name}**: "
+                                    f"{_ba_pay.format_months_spanish(created_w)}."
+                                )
+                                session.close()
+                                st.rerun()
+                            else:
+                                st.info("Esos meses ya estaban pagados o marcados como suspendidos.")
+
+            waived_rows = _ba_pay.list_waived_months(session, year=int(pend_year))
+            if waived_rows:
+                st.markdown(f"**📋 Meses suspendidos registrados en {pend_year}:**")
+                for idx_wr, wr in enumerate(waived_rows):
+                    wc1, wc2, wc3 = st.columns([2.4, 2.0, 1.3], vertical_alignment="center")
+                    wc1.markdown(f"**{_html_pay.escape(str(wr['name']))}** · `{wr['month']} {wr['year']}`")
+                    wc2.caption(f"⏸️ {wr['reason']}")
+                    with wc3:
+                        if st.button("↩️ Volver a cobrar", key=f"btn_unwaive_{wr['tx_id']}_{idx_wr}", use_container_width=True):
+                            if _ba_pay.unwaive_transaction(session, wr["tx_id"]):
+                                st.cache_data.clear()
+                                st.session_state["billing_waive_notice"] = (
+                                    f"↩️ Se reactivó el cobro de **{wr['month']} {wr['year']}** para **{wr['name']}**."
+                                )
+                                session.close()
+                                st.rerun()
+            else:
+                st.caption(f"No hay meses suspendidos registrados en {pend_year}.")
     except Exception as _e_pend_pay:
         session.rollback()
         st.error(f"⚠️ No se pudieron cargar los pendientes del mes: {_e_pend_pay}")
@@ -2170,6 +2311,7 @@ elif page == "Contabilidad" and _active_cont_subtab == "pagos":
         recent_txs = []
     
     if recent_txs:
+        _st_lbl_map = {"PAID": "✅ PAID", "PENDING": "⏳ PENDING", "WAIVED": "⏸️ Suspendido (No cobrar)"}
         hist_data = [
             {
                 "ID": t.id,
@@ -2179,7 +2321,7 @@ elif page == "Contabilidad" and _active_cont_subtab == "pagos":
                 "Mes": t.month,
                 "Monto": f"${t.amount:,.0f}",
                 "Cuenta Destino": t.received_by,
-                "Estado": t.status,
+                "Estado": _st_lbl_map.get(str(t.status or "").strip().upper(), t.status),
             }
             for t in recent_txs
         ]

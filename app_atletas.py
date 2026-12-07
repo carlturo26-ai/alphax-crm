@@ -83,13 +83,14 @@ def get_athlete_membership_status(member_id: int) -> dict:
                 m_start = getattr(member, 'start_month', 'ENERO') or 'ENERO'
                 start_idx = months_list.index(m_start) if m_start in months_list else 0
                 
-                # Obtener pagos registrados como 'PAID' en el año actual
+                # Obtener meses cubiertos ('PAID') o suspendidos sin cobro ('WAIVED') en el año actual
                 paid_txs = {
-                    t.month for t in session.query(Transaction).filter(
+                    str(t.month).strip().upper() for t in session.query(Transaction).filter(
                         Transaction.member_id == member_id,
                         Transaction.year == curr_year,
-                        Transaction.status == 'PAID'
+                        Transaction.status.in_(('PAID', 'WAIVED'))
                     ).all()
+                    if t.month
                 }
                 
                 # Meses adeudados desde el mes de ingreso del atleta hasta el mes en curso

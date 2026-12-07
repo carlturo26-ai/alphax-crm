@@ -1,17 +1,19 @@
 """
-billing_alerts.py — Control de mensualidades pendientes y recordatorios en rojo de cartera vencida
-(meses anteriores al mes actual) para AlphaX CRM.
+billing_alerts.py — Control de mensualidades pendientes, pausas/suspensiones de servicio (WAIVED)
+y recordatorios en rojo de cartera vencida (meses anteriores al mes actual) para AlphaX CRM.
 
 Reglas de negocio:
   - El mes actual NO se considera "mes anterior vencido"; queda en la lista normal de Pendientes de Pago.
-  - Cualquier deportista activo (Member.active == True) sin pago en estado 'PAID' para un mes estrictamente
-    anterior al mes calendario actual (respetando su `start_month` desde 2026) aparece en el recordatorio
-    rojo de meses anteriores (tanto en el Dashboard como al inicio de Pagos y Mensualidades).
+  - Cualquier deportista activo (Member.active == True) sin pago 'PAID' y sin pausa 'WAIVED' para un mes
+    estrictamente anterior al mes calendario actual (respetando su `start_month` desde 2026) aparece en el
+    recordatorio rojo de meses anteriores (tanto en el Dashboard como al inicio de Pagos y Mensualidades).
+  - Un mes marcado como 'WAIVED' (Suspendido / No cobrar, monto $0) NO se cobra, NO aparece como deuda ni
+    en el CRM ni en la App de Atletas, y NO afecta ingresos ni reportes financieros (que solo suman 'PAID').
 """
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 import html as _html
 import urllib.parse as _urlparse
 from typing import Callable, Dict, List, Optional, Tuple
@@ -35,31 +37,32 @@ def _member_start_idx_for_year(member: Member, year: int, first_tx_year: Optiona
     if year <= CLUB_BILLING_START_YEAR:
         return start_idx
     # Para años posteriores a 2026: si el socio ya venía de un año anterior, debe desde ENERO;
-    # si es un socio nuevo sin pagos en años anteriores, respetamos su `start_month`.
+    # si es un socio nuevo sin historial en años anteriores, respetamos su `start_month`.
     if first_tx_year is not None and first_tx_year < year:
         return 0
     return start_idx
 
 
-def _load_active_and_paid_index(
+def _load_active_and_settled_index(
     session,
     selected_group: str = "Todos",
-) -> Tuple[List[Member], set, Dict[int, int], Dict[int, float]]:
+) -> Tuple[List[Member], set, set, Dict[int, int], Dict[int, float]]:
     """
-    Carga socios activos y un índice compacto de transacciones PAID en 2 consultas ligeras.
+    Carga socios activos y un índice compacto de transacciones PAID y WAIVED en 2 consultas ligeras.
 
     Retorna:
       - active_members: lista ordenada alfabéticamente de Member activos
-      - paid_set: set de tuplas (member_id, year_int, MONTH_UPPER)
-      - first_tx_year: {member_id: min_year_paid}
-      - last_paid_amount: {member_id: last_positive_amount}
+      - paid_set: set de tuplas (member_id, year_int, MONTH_UPPER) con status == 'PAID'
+      - waived_set: set de tuplas (member_id, year_int, MONTH_UPPER) con status == 'WAIVED'
+      - first_tx_year: {member_id: min_year con PAID o WAIVED}
+      - last_paid_amount: {member_id: last_positive_amount con PAID}
     """
     q = session.query(Member).filter(Member.active == True)
     if selected_group and selected_group != "Todos":
         q = q.filter(Member.group == selected_group)
     active_members = q.order_by(Member.name).all()
     if not active_members:
-        return [], set(), {}, {}
+        return [], set(), set(), {}, {}
 
     active_ids = [m.id for m in active_members]
     tx_rows = (
@@ -69,20 +72,22 @@ def _load_active_and_paid_index(
             Transaction.year,
             Transaction.month,
             Transaction.amount,
+            Transaction.status,
         )
         .filter(
             Transaction.member_id.in_(active_ids),
-            Transaction.status == "PAID",
+            Transaction.status.in_(("PAID", "WAIVED")),
         )
         .order_by(Transaction.id.asc())
         .all()
     )
 
     paid_set = set()
+    waived_set = set()
     first_tx_year: Dict[int, int] = {}
     last_paid_amount: Dict[int, float] = {}
 
-    for _tx_id, mid, yr, m_raw, amt in tx_rows:
+    for _tx_id, mid, yr, m_raw, amt, st_raw in tx_rows:
         if mid is None or yr is None:
             continue
         try:
@@ -90,14 +95,18 @@ def _load_active_and_paid_index(
         except Exception:
             continue
         m_up = _norm_month(m_raw)
+        st_up = str(st_raw or "").strip().upper()
         if m_up in MONTHS_ORDER:
-            paid_set.add((mid, yr_int, m_up))
+            if st_up == "PAID":
+                paid_set.add((mid, yr_int, m_up))
+            elif st_up == "WAIVED":
+                waived_set.add((mid, yr_int, m_up))
         if mid not in first_tx_year or yr_int < first_tx_year[mid]:
             first_tx_year[mid] = yr_int
-        if amt is not None and float(amt) > 0:
+        if st_up == "PAID" and amt is not None and float(amt) > 0:
             last_paid_amount[mid] = float(amt)
 
-    return active_members, paid_set, first_tx_year, last_paid_amount
+    return active_members, paid_set, waived_set, first_tx_year, last_paid_amount
 
 
 def get_past_due_members(
@@ -107,7 +116,7 @@ def get_past_due_members(
 ) -> List[Dict]:
     """
     Devuelve los deportistas activos con mensualidades pendientes de MESES ANTERIORES
-    (estrictamente antes del mes calendario actual; NUNCA incluye el mes actual).
+    (estrictamente antes del mes calendario actual; NUNCA incluye el mes actual ni meses WAIVED/suspendidos).
     """
     ref_today = today or colombia_today()
     cur_year = int(ref_today.year)
@@ -116,12 +125,13 @@ def get_past_due_members(
     if cur_year < CLUB_BILLING_START_YEAR:
         return []
 
-    active_members, paid_set, first_tx_year, last_paid_amount = _load_active_and_paid_index(
+    active_members, paid_set, waived_set, first_tx_year, last_paid_amount = _load_active_and_settled_index(
         session, selected_group=selected_group
     )
     if not active_members:
         return []
 
+    settled_set = paid_set | waived_set
     results: List[Dict] = []
 
     for m in active_members:
@@ -153,7 +163,7 @@ def get_past_due_members(
 
             for idx in range(start_i, end_i):
                 m_name = MONTHS_ORDER[idx]
-                if (m.id, yr, m_name) not in paid_set:
+                if (m.id, yr, m_name) not in settled_set:
                     overdue_months.append({
                         "year": yr,
                         "month": m_name,
@@ -188,17 +198,11 @@ def get_monthly_pending_summary(
 ) -> Dict:
     """
     Calcula el estado de pendientes de pago para los 12 meses de `year`.
-
-    Retorna dict con:
-      - year: int
-      - months: lista de 12 dicts (uno por mes ENERO..DICIEMBRE) con:
-          month, month_idx, pending_members (lista de dicts con member, member_id, name, group, phone, last_amount),
-          pending_count, paid_count, obligated_count, compliance_pct, is_past, is_current, is_future
-      - by_month: {MONTH_NAME: entry}
+    Los meses marcados como WAIVED (Suspendido / No cobrar) no se cuentan como pendientes ni obligados.
     """
     ref_today = today or colombia_today()
     yr_int = int(year)
-    active_members, paid_set, first_tx_year, last_paid_amount = _load_active_and_paid_index(
+    active_members, paid_set, waived_set, first_tx_year, last_paid_amount = _load_active_and_settled_index(
         session, selected_group=selected_group
     )
 
@@ -212,6 +216,7 @@ def get_monthly_pending_summary(
 
         obligated_count = 0
         paid_count = 0
+        waived_count = 0
         pending_list: List[Dict] = []
 
         for m in active_members:
@@ -223,6 +228,10 @@ def get_monthly_pending_summary(
                 m_start_idx = MONTHS_ORDER.index(raw_start) if raw_start in MONTHS_ORDER else 0
 
             if m_start_idx > idx:
+                continue
+
+            if (m.id, yr_int, m_name) in waived_set:
+                waived_count += 1
                 continue
 
             obligated_count += 1
@@ -246,6 +255,7 @@ def get_monthly_pending_summary(
             "pending_members": pending_list,
             "pending_count": len(pending_list),
             "paid_count": paid_count,
+            "waived_count": waived_count,
             "obligated_count": obligated_count,
             "compliance_pct": compliance_pct,
             "is_past": is_past,
@@ -260,6 +270,190 @@ def get_monthly_pending_summary(
         "months": months_out,
         "by_month": by_month,
     }
+
+
+def waive_member_months(
+    session,
+    member_id: int,
+    year_months: List[Tuple[int, str]],
+    reason: str = "Suspendido",
+) -> List[str]:
+    """
+    Marca uno o varios meses como WAIVED (Suspendido / No cobrar, monto $0) para un deportista.
+    - No crea duplicados si ya existe PAID o WAIVED para ese (year, month).
+    - Si existe un registro PENDING para ese mes, lo convierte en WAIVED ($0).
+    - Retorna las etiquetas marcadas (ej. ['FEBRERO 2026', 'MARZO 2026']).
+    """
+    if not year_months:
+        return []
+
+    existing_txs = (
+        session.query(Transaction)
+        .filter(Transaction.member_id == int(member_id))
+        .all()
+    )
+    existing_by_ym: Dict[Tuple[int, str], List[Transaction]] = {}
+    for tx in existing_txs:
+        if tx.year is None:
+            continue
+        k = (int(tx.year), _norm_month(tx.month))
+        existing_by_ym.setdefault(k, []).append(tx)
+
+    clean_reason = str(reason or "Suspendido").strip() or "Suspendido"
+    waived_labels: List[str] = []
+    seen_keys = set()
+
+    for yr, m_raw in year_months:
+        yr_i = int(yr)
+        m_up = _norm_month(m_raw)
+        if m_up not in MONTHS_ORDER:
+            continue
+        k = (yr_i, m_up)
+        if k in seen_keys:
+            continue
+        seen_keys.add(k)
+
+        rows = existing_by_ym.get(k, [])
+        if any(str(r.status or "").strip().upper() in ("PAID", "WAIVED") for r in rows):
+            continue
+
+        # Si hay una fila PENDING para ese mes, actualizarla a WAIVED
+        pending_row = next(
+            (r for r in rows if str(r.status or "").strip().upper() == "PENDING"),
+            None,
+        )
+        if pending_row is not None:
+            pending_row.status = "WAIVED"
+            pending_row.amount = 0.0
+            pending_row.received_by = clean_reason
+            pending_row.payment_date = datetime.now().date()
+        else:
+            session.add(
+                Transaction(
+                    member_id=int(member_id),
+                    month=m_up,
+                    year=yr_i,
+                    amount=0.0,
+                    status="WAIVED",
+                    period=f"{yr_i}-{m_up[:3]}",
+                    received_by=clean_reason,
+                )
+            )
+        waived_labels.append(f"{m_up} {yr_i}")
+
+    if waived_labels:
+        session.commit()
+    return waived_labels
+
+
+def waive_past_unpaid_months_for_member(
+    session,
+    member: Member,
+    today: Optional[date] = None,
+    reason: str = "Suspendido (reactivado)",
+) -> List[str]:
+    """
+    Al reactivar un deportista que había suspendido el servicio, exonera (WAIVED) automáticamente
+    todos sus meses anteriores no pagados previos al mes calendario actual, para que solo se le
+    cobre desde el mes en que volvió a activarse en adelante.
+    """
+    ref_today = today or colombia_today()
+    cur_year = int(ref_today.year)
+    cur_month_idx = int(ref_today.month) - 1
+    if cur_year < CLUB_BILLING_START_YEAR:
+        return []
+
+    raw_start = _norm_month(getattr(member, "start_month", None) or "ENERO")
+    m_start_idx = MONTHS_ORDER.index(raw_start) if raw_start in MONTHS_ORDER else 0
+
+    existing_txs = (
+        session.query(Transaction.year, Transaction.month, Transaction.status)
+        .filter(
+            Transaction.member_id == member.id,
+            Transaction.status.in_(("PAID", "WAIVED")),
+        )
+        .all()
+    )
+    settled = set()
+    first_tx_year: Optional[int] = None
+    for yr, m_raw, _st in existing_txs:
+        if yr is None:
+            continue
+        yr_i = int(yr)
+        settled.add((yr_i, _norm_month(m_raw)))
+        if first_tx_year is None or yr_i < first_tx_year:
+            first_tx_year = yr_i
+
+    if cur_year <= CLUB_BILLING_START_YEAR:
+        scan_start_year = CLUB_BILLING_START_YEAR
+    elif first_tx_year is not None and first_tx_year < cur_year:
+        scan_start_year = max(CLUB_BILLING_START_YEAR, first_tx_year)
+    else:
+        scan_start_year = cur_year
+
+    to_waive: List[Tuple[int, str]] = []
+    for yr in range(scan_start_year, cur_year + 1):
+        if yr == CLUB_BILLING_START_YEAR:
+            start_i = m_start_idx
+        elif yr == scan_start_year and scan_start_year == cur_year and first_tx_year is None:
+            start_i = m_start_idx
+        else:
+            start_i = 0
+
+        end_i = cur_month_idx if yr == cur_year else 12
+        if end_i <= start_i:
+            continue
+        for idx in range(start_i, end_i):
+            m_name = MONTHS_ORDER[idx]
+            if (yr, m_name) not in settled:
+                to_waive.append((yr, m_name))
+
+    if not to_waive:
+        return []
+    return waive_member_months(session, member.id, to_waive, reason=reason)
+
+
+def list_waived_months(session, year: Optional[int] = None) -> List[Dict]:
+    """Lista las pausas/suspensiones (status == 'WAIVED') registradas para poder auditarlas o revertirlas."""
+    q = (
+        session.query(Transaction, Member)
+        .join(Member, Transaction.member_id == Member.id)
+        .filter(Transaction.status == "WAIVED")
+    )
+    if year is not None:
+        q = q.filter(Transaction.year == int(year))
+    rows = q.order_by(Transaction.year.desc(), Member.name.asc(), Transaction.id.desc()).all()
+    out: List[Dict] = []
+    for tx, mem in rows:
+        m_up = _norm_month(tx.month)
+        m_idx = MONTHS_ORDER.index(m_up) if m_up in MONTHS_ORDER else 0
+        out.append({
+            "tx_id": int(tx.id),
+            "member_id": int(mem.id),
+            "name": mem.name,
+            "group": mem.group or "Sin Grupo",
+            "year": int(tx.year) if tx.year is not None else 0,
+            "month": m_up,
+            "month_idx": m_idx,
+            "reason": (tx.received_by or "").strip() or "Suspendido",
+            "created_at": tx.created_at,
+        })
+    out.sort(key=lambda r: (-r["year"], r["name"], r["month_idx"]))
+    return out
+
+
+def unwaive_transaction(session, tx_id: int) -> bool:
+    """Elimina una pausa (WAIVED) para volver a habilitar el cobro de ese mes."""
+    tx = (
+        session.query(Transaction)
+        .filter(Transaction.id == int(tx_id), Transaction.status == "WAIVED")
+        .first()
+    )
+    if not tx:
+        return False
+    session.delete(tx)
+    session.commit()
+    return True
 
 
 def format_months_spanish(labels: List[str]) -> str:
@@ -308,16 +502,13 @@ def render_past_due_red_banner(
     past_due_items: List[Dict],
     today: Optional[date] = None,
     on_quick_pay: Optional[Callable[[str, int, int, str], None]] = None,
+    on_waive_overdue: Optional[Callable[[str, int, List[Tuple[int, str]]], None]] = None,
     key_prefix: str = "overdue",
     show_empty_ok: bool = False,
 ) -> None:
     """
     Renderiza el recordatorio destacado en ROJO para deportistas que deben meses anteriores
-    (NUNCA incluye el mes calendario actual).
-
-    - En Dashboard (`show_empty_ok=False`): solo se muestra si hay al menos 1 deudor de meses pasados.
-    - Al inicio de Pagos y Mensualidades (`show_empty_ok=True`): muestra alerta roja si hay deudores,
-      o una franja verde discreta de 'Al día con meses anteriores' si no hay ninguno.
+    (NUNCA incluye el mes calendario actual ni meses marcados como Suspendido/WAIVED).
     """
     ref_today = today or colombia_today()
     cur_month_lbl = MONTHS_ORDER[ref_today.month - 1]
@@ -354,7 +545,8 @@ def render_past_due_red_banner(
         f"</div>"
         f"<div style='color:#FECACA !important; font-size:0.82rem; margin-top:5px;'>"
         f"Solo muestra mensualidades vencidas de <b>meses pasados</b> (no incluye el mes actual: "
-        f"<b>{cur_month_lbl} {ref_today.year}</b>, que se controla en la lista de Pendientes de Pago)."
+        f"<b>{cur_month_lbl} {ref_today.year}</b>). Si un deportista suspendió el servicio en esos meses y volvió después, "
+        f"usa <b>⏸️ Suspendió</b> para no cobrarle esos meses."
         f"</div>"
         f"</div>",
         unsafe_allow_html=True,
@@ -367,6 +559,7 @@ def render_past_due_red_banner(
         m_id = int(item["member_id"])
         ov_list = item["overdue_months"]
         ov_labels = [x["label"] for x in ov_list]
+        ov_pairs = [(int(x["year"]), str(x["month"])) for x in ov_list]
         months_text = format_months_spanish(ov_labels)
         last_amt = item.get("last_amount")
         est_txt = f" · Tarifa ref: ${last_amt:,.0f}" if last_amt else ""
@@ -386,7 +579,12 @@ def render_past_due_red_banner(
             is_overdue=True,
         )
 
-        c1, c2, c3, c4 = st.columns([2.1, 2.5, 1.15, 1.25], vertical_alignment="center")
+        if on_waive_overdue is not None:
+            c1, c2, c3, c4, c5 = st.columns([2.0, 2.2, 1.0, 1.15, 1.15], vertical_alignment="center")
+        else:
+            c1, c2, c3, c4 = st.columns([2.1, 2.5, 1.15, 1.25], vertical_alignment="center")
+            c5 = None
+
         with c1:
             st.markdown(
                 f"<div style='border-left:3px solid #FF4B4B; padding-left:9px; line-height:1.28;'>"
@@ -412,6 +610,16 @@ def render_past_due_red_banner(
                     args=(m_name, m_id, oldest_y, oldest_m),
                     use_container_width=True,
                     help=f"Cargar pago de {m_name} para {oldest_m} {oldest_y}",
+                )
+        if c5 is not None and on_waive_overdue is not None:
+            with c5:
+                st.button(
+                    "⏸️ Suspendió",
+                    key=f"{key_prefix}_waive_{m_id}_{idx_it}",
+                    on_click=on_waive_overdue,
+                    args=(m_name, m_id, ov_pairs),
+                    use_container_width=True,
+                    help=f"Marcar {months_text} como Suspendido / No cobrar (monto $0, no afecta ingresos)",
                 )
         if idx_it < len(past_due_items) - 1:
             st.markdown(
