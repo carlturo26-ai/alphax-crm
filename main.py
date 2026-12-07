@@ -533,9 +533,18 @@ def _open_quick_payment(member_name: str, member_id: int, target_year: int, targ
     st.session_state["pay_prefill_notice"] = f"{member_name} · {m_up} {yr_i}"
 
 
+def _get_billing_alerts():
+    """Importa billing_alerts asegurando recarga en caliente en Streamlit Cloud."""
+    import importlib as _imp_ba
+    import billing_alerts as _ba_mod
+    if not hasattr(_ba_mod, "list_waived_months") or not hasattr(_ba_mod, "waive_member_months"):
+        _ba_mod = _imp_ba.reload(_ba_mod)
+    return _ba_mod
+
+
 def _waive_member_months_cb(member_name: str, member_id: int, year_months: list, reason: str = "Suspendido"):
     """Marca meses como Suspendido / No cobrar (WAIVED, $0) sin afectar ingresos."""
-    import billing_alerts as _ba_cb
+    _ba_cb = _get_billing_alerts()
     s_cb = SessionLocal()
     try:
         waived_lbls = _ba_cb.waive_member_months(
@@ -615,7 +624,7 @@ if page == "Dashboard":
     if _w_err_dash:
         st.error(_w_err_dash)
     try:
-        import billing_alerts as _ba_dash
+        _ba_dash = _get_billing_alerts()
         from annual_finance_report import colombia_today as _dash_today
         _today_dash = _dash_today()
         _past_due_dash = _ba_dash.get_past_due_members(session, today=_today_dash)
@@ -1469,7 +1478,7 @@ elif page == "Contabilidad" and _active_cont_subtab == "resumen":
 
     # Query Debtors (unificado con billing_alerts para consistencia total)
     try:
-        import billing_alerts as _ba_res
+        _ba_res = _get_billing_alerts()
         _res_summary = _ba_res.get_monthly_pending_summary(
             session,
             year=int(current_year),
@@ -1613,7 +1622,7 @@ elif page == "Socios":
             st.success(_soc_react_notice)
 
         if st.button("Guardar Cambios en Directorio"):
-            import billing_alerts as _ba_soc
+            _ba_soc = _get_billing_alerts()
             from annual_finance_report import colombia_today as _soc_today
             _today_soc = _soc_today()
             reactivated_notes = []
@@ -1772,7 +1781,7 @@ elif page == "Socios":
 # --- PAGE: CONTABILIDAD · PAGOS Y MENSUALIDADES ---
 elif page == "Contabilidad" and _active_cont_subtab == "pagos":
     import html as _html_pay
-    import billing_alerts as _ba_pay
+    _ba_pay = _get_billing_alerts()
     from annual_finance_report import MONTHS_ORDER as _PAY_MONTHS, colombia_today as _pay_today
 
     session = SessionLocal()
