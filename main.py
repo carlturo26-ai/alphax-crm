@@ -6,13 +6,18 @@ import streamlit as st
 # --- ENRUTAMIENTO PRIORITARIO (APP ATLETAS) ---
 # Debe evaluarse ANTES de st.set_page_config para que app_atletas configure
 # su propio título ("AlphaX Atletas"), ícono ("⚡") y layout centrado en móvil.
-if st.query_params.get("app") == "atletas":
-    import sys
-    for _m in ("tp_theme", "security_utils", "intervals_service", "intervals_ui", "wolfy_bot", "birthday_service", "password_reset_service", "interactive_course_charts", "race_strategy_engine", "running_strategy_engine", "running_strategy_ui", "race_strategy_ui", "app_atletas"):
-        if _m in sys.modules:
-            del sys.modules[_m]
+def _launch_athlete_portal() -> None:
+    """Ejecuta el Portal de Atletas de forma thread-safe sin manipular sys.modules."""
+    import importlib
     import app_atletas
+    if not hasattr(app_atletas, "render_athlete_portal"):
+        app_atletas = importlib.reload(app_atletas)
+    app_atletas.render_athlete_portal()
     st.stop()
+
+
+if st.query_params.get("app") == "atletas":
+    _launch_athlete_portal()
 
 # Configuración de página principal del CRM Administrador (Build v2.27 - Hardened)
 st.set_page_config(
@@ -54,21 +59,20 @@ def _get_admin_client_ip() -> str:
     return "local"
 
 # --- REDIRECCIÓN AUTOMÁTICA SI EL DISPOSITIVO ES DE UN ATLETA (COOKIE FIRMADA) ---
+_should_redirect_athlete = False
 try:
     admin_tok = cookie_controller.get(ADMIN_COOKIE_NAME)
     ath_tok = cookie_controller.get(ATHLETE_COOKIE_NAME)
     admin_ok_cookie = verify_signed_token(admin_tok, expected_role="admin") is not None
     ath_payload = verify_signed_token(ath_tok, expected_role="athlete")
     if ath_payload and not admin_ok_cookie and not st.session_state.get("password_correct"):
-        st.query_params["app"] = "atletas"
-        import sys
-        for _m in ("tp_theme", "security_utils", "intervals_service", "intervals_ui", "wolfy_bot", "birthday_service", "password_reset_service", "interactive_course_charts", "race_strategy_engine", "running_strategy_engine", "running_strategy_ui", "race_strategy_ui", "app_atletas"):
-            if _m in sys.modules:
-                del sys.modules[_m]
-        import app_atletas
-        st.stop()
+        _should_redirect_athlete = True
 except Exception:
     pass
+
+if _should_redirect_athlete:
+    st.query_params["app"] = "atletas"
+    _launch_athlete_portal()
 
 # --- SEGURIDAD: CONTRASEÑA DEL CRM (COOKIE FIRMADA HMAC 30 DÍAS + RATE LIMIT) ---
 def check_password():
