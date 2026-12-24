@@ -17,6 +17,8 @@ import json
 import os
 import re
 import statistics
+import threading
+import time
 from typing import Any, Dict, List, Optional, Tuple
 import unicodedata
 import urllib.error
@@ -35,7 +37,23 @@ from database import (
     set_club_setting,
 )
 
+SERVICE_VERSION = "2026-12-24-auto3h"
 INTERVALS_BASE_URL = "https://intervals.icu/api/v1"
+DEFAULT_AUTO_SYNC_HOURS = 3
+VALID_AUTO_SYNC_HOURS = [1, 2, 3, 6, 12, 24]
+_MEMBER_RETRY_COOLDOWN_SECS = 900  # 15 min si un atleta falla (ej. 403) para no frenar clics
+
+_AUTO_SYNC_TEAM_LOCK = threading.Lock()
+_MEMBER_LOCKS_GUARD = threading.Lock()
+_MEMBER_SYNC_LOCKS: Dict[int, threading.Lock] = {}
+_MEMBER_LAST_ATTEMPT_MONO: Dict[int, float] = {}
+_SCHEDULER_START_LOCK = threading.Lock()
+_SCHEDULER_WAKE_EVENT = threading.Event()
+_AUTO_SYNC_RUNTIME: Dict[str, Any] = {
+    "thread": None,
+    "running": False,
+    "started_at": None,
+}
 
 # Duraciones estándar para remuestreo limpio de Curva de Potencia (MMP)
 MMP_CURVE_SECS = [
@@ -1149,7 +1167,7 @@ def sync_member_from_intervals(member_id: int, days: int = 90) -> Dict[str, Any]
     }
 
 
-def sync_all_linked_members(days: int = 60) -> Dict[str, Any]:
+def sync_all_linked_members(days: int = 60, smart_days: bool = False) -> Dict[str, Any]:
     """Sincroniza todos los socios del CRM que ya tengan `intervals_id` vinculado."""
     ensure_intervals_schema()
     with SessionLocal() as session:
@@ -1159,20 +1177,269 @@ def sync_all_linked_members(days: int = 60) -> Dict[str, Any]:
             .order_by(Member.name)
             .all()
         )
+        existing_snaps = set()
+        if smart_days and linked:
+            mids = [r[0] for r in linked]
+            existing_snaps = {
+                r[0]
+                for r in session.query(IntervalsAthleteSnapshot.member_id)
+                .filter(IntervalsAthleteSnapshot.member_id.in_(mids))
+                .all()
+            }
     if not linked:
         return {"ok": False, "synced": 0, "failed": 0, "details": [], "error": "No hay socios vinculados todavía."}
 
     details = []
     ok_n = 0
     fail_n = 0
-    for mid, mname, iid in linked:
-        res = sync_member_from_intervals(mid, days=days)
+    for idx_m, (mid, mname, iid) in enumerate(linked):
+        req_days = (days if mid in existing_snaps else max(days, 90)) if smart_days else days
+        res = sync_member_from_intervals(mid, days=req_days)
         if res["ok"]:
             ok_n += 1
         else:
             fail_n += 1
         details.append({"member_id": mid, "name": mname, "intervals_id": iid, **res})
+        if idx_m < len(linked) - 1:
+            time.sleep(0.15)
+
+    # Persistir marca de tiempo global en Neon para sincronizar el reloj de auto-sync (manual y automático)
+    now_co = _colombia_now()
+    if ok_n > 0:
+        summary_txt = f"OK · {ok_n} atleta(s) actualizados" + (f" ({fail_n} con aviso)" if fail_n else "")
+        set_club_setting("intervals_last_auto_sync_at", now_co.strftime("%Y-%m-%dT%H:%M:%S"))
+        set_club_setting("intervals_last_auto_sync_summary", summary_txt)
+    elif fail_n > 0:
+        set_club_setting("intervals_last_auto_sync_summary", f"Error · {fail_n} atleta(s) sin respuesta")
+
     return {"ok": ok_n > 0, "synced": ok_n, "failed": fail_n, "details": details, "error": ""}
+
+
+# ═════════════════════════════════════════════════════════════════════
+#  SINCRONIZACIÓN AUTOMÁTICA PROGRAMADA (DEFAULT CADA 3 HORAS)
+# ═════════════════════════════════════════════════════════════════════
+
+def _parse_iso_colombia(raw: str) -> Optional[datetime]:
+    txt = (raw or "").strip()
+    if not txt:
+        return None
+    for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(txt[:19], fmt)
+        except Exception:
+            continue
+    return None
+
+
+def get_auto_sync_config() -> Dict[str, Any]:
+    """Lee la configuración y estado de la sincronización automática de Intervals.icu."""
+    raw_en = get_club_setting("intervals_auto_sync_enabled", "1").strip().lower()
+    enabled = raw_en not in ("0", "false", "no", "off")
+
+    raw_hrs = get_club_setting("intervals_auto_sync_hours", str(DEFAULT_AUTO_SYNC_HOURS)).strip()
+    try:
+        interval_hours = int(raw_hrs)
+    except Exception:
+        interval_hours = DEFAULT_AUTO_SYNC_HOURS
+    if interval_hours < 1 or interval_hours > 24:
+        interval_hours = DEFAULT_AUTO_SYNC_HOURS
+
+    last_raw = get_club_setting("intervals_last_auto_sync_at", "")
+    last_dt = _parse_iso_colombia(last_raw)
+    summary = get_club_setting("intervals_last_auto_sync_summary", "")
+
+    now_co = _colombia_now()
+    next_dt = (last_dt + timedelta(hours=interval_hours)) if last_dt else None
+    is_due = bool(enabled and (last_dt is None or now_co >= next_dt))
+
+    thr = _AUTO_SYNC_RUNTIME.get("thread")
+    scheduler_active = bool(thr is not None and thr.is_alive())
+
+    return {
+        "enabled": enabled,
+        "interval_hours": interval_hours,
+        "last_sync_at": last_dt,
+        "last_sync_str": last_dt.strftime("%d/%m/%Y %H:%M") if last_dt else "",
+        "last_sync_short": last_dt.strftime("%d/%m %H:%M") if last_dt else "",
+        "next_sync_at": next_dt,
+        "next_sync_short": next_dt.strftime("%d/%m %H:%M") if next_dt else "En breve",
+        "summary": summary,
+        "is_due": is_due,
+        "is_running": bool(_AUTO_SYNC_RUNTIME.get("running")),
+        "scheduler_active": scheduler_active,
+    }
+
+
+def save_auto_sync_config(enabled: bool, interval_hours: int = DEFAULT_AUTO_SYNC_HOURS) -> bool:
+    """Guarda preferencia de auto-sync en Neon y despierta el hilo programador inmediatamente."""
+    hrs = int(interval_hours)
+    if hrs < 1:
+        hrs = 1
+    elif hrs > 24:
+        hrs = 24
+    ok = set_club_setting("intervals_auto_sync_enabled", "1" if enabled else "0")
+    ok &= set_club_setting("intervals_auto_sync_hours", str(hrs))
+    _SCHEDULER_WAKE_EVENT.set()
+    return bool(ok)
+
+
+def run_auto_sync_if_due(force: bool = False, days: int = 30) -> Dict[str, Any]:
+    """
+    Ejecuta la sincronización del equipo completo si ya transcurrió el intervalo configurado
+    (3 horas por defecto). Thread-safe y sin solapamientos.
+    """
+    cfg = get_intervals_config()
+    if not cfg["is_configured"]:
+        return {"ran": False, "ok": False, "reason": "not_configured"}
+
+    auto_cfg = get_auto_sync_config()
+    if not force and not auto_cfg["enabled"]:
+        return {"ran": False, "ok": False, "reason": "disabled"}
+    if not force and not auto_cfg["is_due"]:
+        return {"ran": False, "ok": True, "reason": "fresh"}
+
+    if not _AUTO_SYNC_TEAM_LOCK.acquire(blocking=False):
+        return {"ran": False, "ok": True, "reason": "already_running"}
+
+    try:
+        # Doble verificación dentro del lock por si otro hilo/proceso acaba de sincronizar
+        if not force:
+            fresh_cfg = get_auto_sync_config()
+            if not fresh_cfg["enabled"] or not fresh_cfg["is_due"]:
+                return {"ran": False, "ok": True, "reason": "fresh"}
+
+        _AUTO_SYNC_RUNTIME["running"] = True
+        _AUTO_SYNC_RUNTIME["started_at"] = _colombia_now()
+        res = sync_all_linked_members(days=days, smart_days=True)
+        return {"ran": True, **res}
+    except Exception as exc:
+        return {"ran": True, "ok": False, "error": str(exc)}
+    finally:
+        _AUTO_SYNC_RUNTIME["running"] = False
+        _AUTO_SYNC_TEAM_LOCK.release()
+
+
+def _get_member_lock(member_id: int) -> threading.Lock:
+    mid = int(member_id)
+    with _MEMBER_LOCKS_GUARD:
+        lock = _MEMBER_SYNC_LOCKS.get(mid)
+        if lock is None:
+            lock = threading.Lock()
+            _MEMBER_SYNC_LOCKS[mid] = lock
+        return lock
+
+
+def sync_member_if_stale(
+    member_id: int,
+    days: int = 30,
+    max_age_hours: Optional[int] = None,
+) -> bool:
+    """
+    Refresca un único atleta vinculado si su último `synced_at` superó el umbral de frescura
+    (por defecto 3h). Ideal cuando un atleta abre su app después de que el servidor estuvo dormido.
+    Retorna True si realizó una actualización exitosa.
+    """
+    if not member_id:
+        return False
+
+    mid = int(member_id)
+    now_mono = time.monotonic()
+    last_attempt = _MEMBER_LAST_ATTEMPT_MONO.get(mid, 0.0)
+    if (now_mono - last_attempt) < _MEMBER_RETRY_COOLDOWN_SECS:
+        return False
+
+    cfg = get_intervals_config()
+    if not cfg["is_configured"]:
+        return False
+
+    auto_cfg = get_auto_sync_config()
+    if not auto_cfg["enabled"]:
+        return False
+
+    hrs = int(max_age_hours) if max_age_hours is not None else int(auto_cfg["interval_hours"])
+    ensure_intervals_schema()
+
+    try:
+        with SessionLocal() as session:
+            m_row = session.query(Member.intervals_id).filter(Member.id == mid).first()
+            if not m_row or not (m_row[0] or "").strip():
+                return False
+            snap_dt = (
+                session.query(IntervalsAthleteSnapshot.synced_at)
+                .filter(IntervalsAthleteSnapshot.member_id == mid)
+                .scalar()
+            )
+    except Exception:
+        return False
+
+    now_co = _colombia_now()
+    if snap_dt is not None and (now_co - snap_dt) < timedelta(hours=hrs):
+        return False
+
+    m_lock = _get_member_lock(mid)
+    if not m_lock.acquire(blocking=False):
+        return False
+
+    try:
+        _MEMBER_LAST_ATTEMPT_MONO[mid] = time.monotonic()
+        req_days = days if snap_dt is not None else max(days, 90)
+        res = sync_member_from_intervals(mid, days=req_days)
+        return bool(res.get("ok"))
+    except Exception:
+        return False
+    finally:
+        m_lock.release()
+
+
+def _auto_sync_daemon_loop() -> None:
+    """
+    Bucle daemon eficiente para Neon: duerme exactamente hasta la próxima ventana de 3 horas
+    sin consultar la base de datos en el intermedio (permitiendo que Neon auto-suspenda).
+    """
+    _SCHEDULER_WAKE_EVENT.wait(timeout=5.0)
+    while True:
+        try:
+            _SCHEDULER_WAKE_EVENT.clear()
+            cfg = get_intervals_config()
+            auto_cfg = get_auto_sync_config()
+            interval_secs = max(3600, int(auto_cfg["interval_hours"]) * 3600)
+
+            if not cfg["is_configured"] or not auto_cfg["enabled"]:
+                _SCHEDULER_WAKE_EVENT.wait(timeout=1800)
+                continue
+
+            if auto_cfg["is_due"]:
+                res = run_auto_sync_if_due(days=30)
+                if res.get("ok") or res.get("reason") == "fresh" or not res.get("ran"):
+                    wait_s = interval_secs
+                else:
+                    # Error transitorio de red o sin socios vinculados: reintentar en 30 min
+                    wait_s = 1800
+            else:
+                next_dt = auto_cfg["next_sync_at"]
+                rem = (next_dt - _colombia_now()).total_seconds() if next_dt else interval_secs
+                wait_s = max(60.0, min(rem + 15.0, float(interval_secs)))
+
+            _SCHEDULER_WAKE_EVENT.wait(timeout=wait_s)
+        except Exception as exc:
+            print(f"[Intervals Auto-Sync] Error en hilo programador: {exc}")
+            _SCHEDULER_WAKE_EVENT.wait(timeout=600)
+
+
+def ensure_intervals_auto_sync_started() -> bool:
+    """Inicia una única instancia del hilo daemon de sincronización cada 3h por proceso."""
+    with _SCHEDULER_START_LOCK:
+        thr = _AUTO_SYNC_RUNTIME.get("thread")
+        if thr is not None and thr.is_alive():
+            return True
+        t = threading.Thread(
+            target=_auto_sync_daemon_loop,
+            name="alphax-intervals-autosync",
+            daemon=True,
+        )
+        t.start()
+        _AUTO_SYNC_RUNTIME["thread"] = t
+        return True
 
 
 # ═════════════════════════════════════════════════════════════════════

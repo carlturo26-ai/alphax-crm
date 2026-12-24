@@ -880,8 +880,10 @@ def render_athlete_portal() -> None:
                 pass
             try:
                 import intervals_service as _icu_hdr_svc
-                if not hasattr(_icu_hdr_svc, "load_member_intervals_data"):
+                if getattr(_icu_hdr_svc, "SERVICE_VERSION", "") != "2026-12-24-auto3h":
                     _icu_hdr_svc = _imp_tp_ath.reload(_icu_hdr_svc)
+                _icu_hdr_svc.ensure_intervals_auto_sync_started()
+                _icu_hdr_svc.sync_member_if_stale(member_id, days=30)
                 icu_data = _icu_hdr_svc.load_member_intervals_data(member_id, days=35)
             except Exception:
                 pass
@@ -1149,7 +1151,7 @@ def render_athlete_portal() -> None:
             try:
                 import importlib as _imp_icu_p
                 import intervals_ui as _icu_ui_p
-                if getattr(_icu_ui_p, "UI_VERSION", "") != "2026-12-01-v2":
+                if getattr(_icu_ui_p, "UI_VERSION", "") != "2026-12-24-auto3h":
                     _icu_ui_p = _imp_icu_p.reload(_icu_ui_p)
                 if member_id:
                     _icu_ui_p.render_athlete_intervals_tab(

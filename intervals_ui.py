@@ -22,7 +22,7 @@ import streamlit as st
 
 import intervals_service as _icu_mod
 
-UI_VERSION = "2026-12-01-v2"
+UI_VERSION = "2026-12-24-auto3h"
 _PLOTLY_SCRUB_CONFIG = {
     "displayModeBar": False,
     "scrollZoom": False,
@@ -33,7 +33,7 @@ _PLOTLY_SCRUB_CONFIG = {
 
 def _svc():
     global _icu_mod
-    if not hasattr(_icu_mod, "sync_member_from_intervals"):
+    if getattr(_icu_mod, "SERVICE_VERSION", "") != "2026-12-24-auto3h":
         _icu_mod = importlib.reload(_icu_mod)
     return _icu_mod
 
@@ -445,8 +445,14 @@ def render_athlete_intervals_tab(
 ) -> None:
     """Renderiza el tablero completo de Salud, Carga PMC, mFTP, Curva de Potencia y Zonas."""
     svc = _svc()
+    try:
+        svc.ensure_intervals_auto_sync_started()
+        svc.sync_member_if_stale(member_id, days=30)
+    except Exception:
+        pass
     data = svc.load_member_intervals_data(member_id, days=90)
     cfg = svc.get_intervals_config()
+    auto_cfg = svc.get_auto_sync_config()
 
     # Caso 1: Atleta aún no vinculado a Intervals.icu
     if not data["linked"]:
@@ -497,10 +503,11 @@ def render_athlete_intervals_tab(
     c_top1, c_top2 = st.columns([2.6, 1.2], vertical_alignment="center")
     with c_top1:
         sync_lbl = f" · Última sincronización: **{snap['synced_at']}**" if snap.get("synced_at") else " · Pendiente de sincronizar"
+        auto_tag = f" · 🤖 Auto cada {auto_cfg['interval_hours']}h" if auto_cfg.get("enabled") else ""
         st.markdown(
             f"#### ⌚ Salud, Carga y Potencia (Garmin / Intervals.icu) — `{data['intervals_id']}`"
         )
-        st.caption(f"Atleta: **{athlete_name}**{sync_lbl}")
+        st.caption(f"Atleta: **{athlete_name}**{sync_lbl}{auto_tag}")
     with c_top2:
         if cfg["is_configured"]:
             if st.button(
@@ -744,12 +751,26 @@ def render_dashboard_intervals_section(open_profile_callback: Callable[[str], No
     if not cfg["is_configured"]:
         return
 
+    try:
+        svc.ensure_intervals_auto_sync_started()
+    except Exception:
+        pass
+    auto_cfg = svc.get_auto_sync_config()
+
     overview = svc.get_dashboard_intervals_overview()
     st.markdown("---")
     h1, h2 = st.columns([2.8, 1.1], vertical_alignment="center")
     with h1:
         st.markdown("### ⌚ Monitoreo Garmin / Intervals.icu — Salud y Carga del Equipo")
-        st.caption("Últimos datos de CTL, ATL, TSB, HRV, RHR y Sueño sincronizados desde Garmin (alertas automáticas en rojo).")
+        if auto_cfg["is_running"]:
+            auto_caption = "⏳ **Sincronización automática en curso en segundo plano...** Recarga en unos segundos para ver los nuevos datos."
+        elif auto_cfg["enabled"]:
+            last_txt = f" · Última: **{auto_cfg['last_sync_short']}**" if auto_cfg["last_sync_short"] else ""
+            next_txt = f" · Próxima: **~{auto_cfg['next_sync_short']}**" if auto_cfg["last_sync_at"] else " · Próxima: **en breve**"
+            auto_caption = f"🤖 Auto-sync activo cada **{auto_cfg['interval_hours']}h**{last_txt}{next_txt} · Alertas automáticas en rojo."
+        else:
+            auto_caption = "⏸️ Auto-sync pausado (actívalo en **⚙️ Configuración → Intervals.icu**) · Alertas automáticas en rojo."
+        st.caption(auto_caption)
     with h2:
         if st.button("🔄 Sincronizar Equipo", use_container_width=True, key="btn_dash_sync_icu_all"):
             with st.spinner("Sincronizando salud, carga, mFTP y zonas de los atletas vinculados..."):
@@ -927,6 +948,55 @@ def render_config_intervals_panel() -> None:
                 st.session_state["icu_coached_athletes"] = athletes_chk
             if athletes_chk:
                 st.session_state["icu_audit_rows"] = svc.audit_coached_athletes_wellness(icu_cfg["api_key"], athletes_chk, days=10, max_athletes=30)
+
+    # ── PROGRAMACIÓN DE ACTUALIZACIÓN AUTOMÁTICA (DEFAULT CADA 3 HORAS) ──
+    try:
+        svc.ensure_intervals_auto_sync_started()
+    except Exception:
+        pass
+    auto_cfg = svc.get_auto_sync_config()
+    st.markdown("##### ⏱️ Actualización Automática de Métricas (Intervals.icu)")
+    status_badge = (
+        f"🟢 **Activa cada {auto_cfg['interval_hours']}h**"
+        if auto_cfg["enabled"]
+        else "⏸️ **Pausada**"
+    )
+    last_info = f" · Última: **{auto_cfg['last_sync_str']}**" if auto_cfg["last_sync_str"] else " · Aún sin ejecutar"
+    next_info = (
+        f" · Próxima: **~{auto_cfg['next_sync_short']}**"
+        if (auto_cfg["enabled"] and auto_cfg["last_sync_at"])
+        else (" · Próxima: **en breve**" if auto_cfg["enabled"] else "")
+    )
+    sum_info = f" ({auto_cfg['summary']})" if auto_cfg["summary"] else ""
+    st.caption(f"Estado: {status_badge}{last_info}{sum_info}{next_info}")
+
+    with st.form("alphax_intervals_autosync_form"):
+        ac1, ac2, ac3 = st.columns([1.4, 1.3, 1.0], vertical_alignment="bottom")
+        with ac1:
+            in_auto_en = st.checkbox(
+                "Activar sincronización automática",
+                value=bool(auto_cfg["enabled"]),
+                help="Sincroniza automáticamente todos los atletas vinculados en segundo plano y refresca cada perfil al abrirlo si supera el intervalo.",
+            )
+        with ac2:
+            hrs_opts = list(svc.VALID_AUTO_SYNC_HOURS)
+            cur_h = auto_cfg["interval_hours"] if auto_cfg["interval_hours"] in hrs_opts else 3
+            in_auto_hrs = st.selectbox(
+                "Frecuencia de actualización:",
+                options=hrs_opts,
+                index=hrs_opts.index(cur_h),
+                format_func=lambda h: f"Cada {h} hora" if h == 1 else (f"Cada {h} horas (Recomendado)" if h == 3 else f"Cada {h} horas"),
+            )
+        with ac3:
+            save_auto = st.form_submit_button("💾 Guardar", use_container_width=True)
+        if save_auto:
+            if svc.save_auto_sync_config(in_auto_en, int(in_auto_hrs)):
+                st.success(
+                    f"✅ Sincronización automática {'activada cada ' + str(in_auto_hrs) + 'h' if in_auto_en else 'pausada'}."
+                )
+                st.rerun()
+            else:
+                st.error("No se pudo guardar la programación automática.")
 
     # ── TABLA DE VINCULACIÓN ATLETA INTERVALS.ICU <-> SOCIO ALPHAX CRM ──
     coached_cached = st.session_state.get("icu_coached_athletes")

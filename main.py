@@ -233,6 +233,20 @@ def ensure_db_ready():
 
 ensure_db_ready()
 
+# Iniciar hilo daemon de actualización automática de Intervals.icu cada 3 horas (1 sola instancia)
+@st.cache_resource(show_spinner=False)
+def ensure_intervals_scheduler_ready():
+    try:
+        import importlib as _imp_icu_bg
+        import intervals_service as _icu_bg
+        if getattr(_icu_bg, "SERVICE_VERSION", "") != "2026-12-24-auto3h":
+            _icu_bg = _imp_icu_bg.reload(_icu_bg)
+        return _icu_bg.ensure_intervals_auto_sync_started()
+    except Exception:
+        return False
+
+ensure_intervals_scheduler_ready()
+
 @st.cache_data(ttl=60, show_spinner=False)
 def get_cached_active_member_names():
     for attempt in range(2):
@@ -957,7 +971,7 @@ if page == "Dashboard":
     try:
         import importlib as _imp_icu_d
         import intervals_ui as _icu_ui_dash
-        if not hasattr(_icu_ui_dash, "render_dashboard_intervals_section"):
+        if getattr(_icu_ui_dash, "UI_VERSION", "") != "2026-12-24-auto3h":
             _icu_ui_dash = _imp_icu_d.reload(_icu_ui_dash)
         _icu_ui_dash.render_dashboard_intervals_section(_open_analytics_profile)
     except Exception as e_icu_dash:
@@ -2407,9 +2421,9 @@ elif page == "Configuración":
         import importlib as _imp_icu_cfg
         import intervals_service as _icu_svc_cfg
         import intervals_ui as _icu_ui_cfg
-        if not hasattr(_icu_svc_cfg, "sync_all_linked_members"):
+        if getattr(_icu_svc_cfg, "SERVICE_VERSION", "") != "2026-12-24-auto3h":
             _icu_svc_cfg = _imp_icu_cfg.reload(_icu_svc_cfg)
-        if not hasattr(_icu_ui_cfg, "render_config_intervals_panel"):
+        if getattr(_icu_ui_cfg, "UI_VERSION", "") != "2026-12-24-auto3h":
             _icu_ui_cfg = _imp_icu_cfg.reload(_icu_ui_cfg)
         _icu_ui_cfg.render_config_intervals_panel()
     except Exception as icu_cfg_err:
@@ -2975,7 +2989,7 @@ elif page == "Analíticas AlphaX":
                 try:
                     import importlib as _imp_icu_an
                     import intervals_ui as _icu_ui_an
-                    if getattr(_icu_ui_an, "UI_VERSION", "") != "2026-12-01-v2":
+                    if getattr(_icu_ui_an, "UI_VERSION", "") != "2026-12-24-auto3h":
                         _icu_ui_an = _imp_icu_an.reload(_icu_ui_an)
                     _icu_ui_an.render_athlete_intervals_tab(
                         member_id=member_obj.id,
