@@ -415,7 +415,7 @@ def render_athlete_portal() -> None:
     # Estilos TrainingPeaks × AlphaX (Web Dashboard + Móvil PWA)
     import importlib as _imp_tp_ath
     import tp_theme as _tp_ath_mod
-    if getattr(_tp_ath_mod, "THEME_VERSION", "") != "2026-12-02-v7":
+    if getattr(_tp_ath_mod, "THEME_VERSION", "") != "2026-12-24-nav-v8":
         _tp_ath_mod = _imp_tp_ath.reload(_tp_ath_mod)
     css_styles = _tp_ath_mod.get_athlete_tp_css()
     if hasattr(st, "html"):
@@ -925,6 +925,92 @@ def render_athlete_portal() -> None:
             else:
                 st.markdown(al_banner, unsafe_allow_html=True)
 
+        # ── RESUMEN SUPERIOR TRAININGPEAKS: RECUPERACIÓN HOY (HRV · FC REPOSO · SUEÑO) + UMBRAL FTP ──
+        if latest_lac:
+            if latest_lac.lt2_power:
+                lac_lt2_txt = f"{latest_lac.lt2_power:.0f}<span style='font-size:0.75rem; color:#FFD700;'> W</span>"
+            elif latest_lac.lt2_hr:
+                lac_lt2_txt = f"{latest_lac.lt2_hr}<span style='font-size:0.75rem; color:#FFD700;'> lpm</span>"
+            else:
+                lac_lt2_txt = "Evaluado"
+
+            if latest_lac.lt1_power:
+                lac_sub_txt = f"LT1: {latest_lac.lt1_power:.0f} W"
+            elif latest_lac.lt1_hr:
+                lac_sub_txt = f"LT1: {latest_lac.lt1_hr} lpm"
+            else:
+                lac_sub_txt = (latest_lac.sport or "Ciclismo").capitalize()
+            lac_date_txt = format_date_es(latest_lac.test_date)
+        else:
+            lac_lt2_txt = "--"
+            lac_sub_txt = "Sin prueba"
+            lac_date_txt = "Pendiente"
+
+        hud_html = _tp_ath_mod.build_tp_athlete_home_grid_html(
+            intervals_latest=icu_latest,
+            intervals_snapshot=icu_snapshot,
+            intervals_alerts=icu_alerts,
+            lac_lt2_html=lac_lt2_txt,
+            lac_sub_txt=lac_sub_txt,
+            lac_date_txt=lac_date_txt,
+        )
+        if hasattr(st, "html"):
+            st.html(hud_html)
+        else:
+            st.markdown(hud_html, unsafe_allow_html=True)
+
+        # Verificar estado de ficha y cumpleaños antes de pintar el menú (para badge de Perfil)
+        import wolfy_bot
+        try:
+            import birthday_service
+            birthday_service.process_todays_birthdays_auto()
+        except Exception:
+            pass
+
+        prof_status = wolfy_bot.get_athlete_profile_status(member_id) if member_id else {"is_complete": True, "is_birthday_today": False, "pct": 100, "missing_core": []}
+
+        # ── NAVEGACIÓN PRINCIPAL DESTACADA Y DESLIZABLE (JUSTO DEBAJO DE RECUPERACIÓN HOY) ──
+        # Persiste la pestaña activa en `?view=...` y muestra botones de alto contraste con pista de deslizamiento.
+        nav_header_html = """
+        <div class="tp-nav-header">
+            <span class="tp-nav-title">🧭 Secciones del Portal</span>
+            <span class="tp-nav-swipe-hint">👉 Desliza para ver más <span class="tp-nav-swipe-arrow">➔</span></span>
+        </div>
+        """
+        if hasattr(st, "html"):
+            st.html(nav_header_html)
+        else:
+            st.markdown(nav_header_html, unsafe_allow_html=True)
+
+        prof_tab_lbl = "👤 Perfil ⚠️" if (member_id and not prof_status.get("is_complete")) else "👤 Perfil"
+        _ath_view_keys = ["salud", "planes", "wolfy", "sangre", "lactato", "sueno", "perfil"]
+        _ath_view_labels = {
+            "salud": "📈 Salud y Carga",
+            "planes": "🏁 Planes",
+            "wolfy": "🐺 Wolfy AI",
+            "sangre": "🩸 Sangre",
+            "lactato": "🧪 Lactato",
+            "sueno": "💤 Sueño",
+            "perfil": prof_tab_lbl,
+        }
+        if "ath_active_nav" not in st.session_state:
+            _qp_view = str(st.query_params.get("view", "") or "").strip().lower()
+            st.session_state["ath_active_nav"] = _qp_view if _qp_view in _ath_view_keys else "salud"
+        elif st.session_state["ath_active_nav"] not in _ath_view_keys:
+            st.session_state["ath_active_nav"] = "salud"
+
+        active_ath_view = st.radio(
+            "Sección del Portal",
+            _ath_view_keys,
+            horizontal=True,
+            format_func=lambda k: _ath_view_labels.get(k, k),
+            key="ath_active_nav",
+            label_visibility="collapsed",
+        )
+        if st.query_params.get("view") != active_ath_view:
+            st.query_params["view"] = active_ath_view
+
+        # ── BOTONES DE UTILIDAD (REFRESCAR / SALIR / FOTO) DEBAJO DEL MENÚ PRINCIPAL ──
         col_sync, col_logout = st.columns([1, 1])
         with col_sync:
             if st.button("🔄 Refrescar", key="sync_btn", use_container_width=True, help="Refresca y sincroniza la última versión en tu teléfono"):
@@ -1012,50 +1098,6 @@ def render_athlete_portal() -> None:
             st.success(st.session_state["last_score"])
             st.session_state["last_score"] = None
 
-        # ── RESUMEN SUPERIOR TRAININGPEAKS: RECUPERACIÓN HOY (1 FILA) + UMBRAL FTP DEFAULT ──
-        if latest_lac:
-            if latest_lac.lt2_power:
-                lac_lt2_txt = f"{latest_lac.lt2_power:.0f}<span style='font-size:0.75rem; color:#FFD700;'> W</span>"
-            elif latest_lac.lt2_hr:
-                lac_lt2_txt = f"{latest_lac.lt2_hr}<span style='font-size:0.75rem; color:#FFD700;'> lpm</span>"
-            else:
-                lac_lt2_txt = "Evaluado"
-
-            if latest_lac.lt1_power:
-                lac_sub_txt = f"LT1: {latest_lac.lt1_power:.0f} W"
-            elif latest_lac.lt1_hr:
-                lac_sub_txt = f"LT1: {latest_lac.lt1_hr} lpm"
-            else:
-                lac_sub_txt = (latest_lac.sport or "Ciclismo").capitalize()
-            lac_date_txt = format_date_es(latest_lac.test_date)
-        else:
-            lac_lt2_txt = "--"
-            lac_sub_txt = "Sin prueba"
-            lac_date_txt = "Pendiente"
-
-        hud_html = _tp_ath_mod.build_tp_athlete_home_grid_html(
-            intervals_latest=icu_latest,
-            intervals_snapshot=icu_snapshot,
-            intervals_alerts=icu_alerts,
-            lac_lt2_html=lac_lt2_txt,
-            lac_sub_txt=lac_sub_txt,
-            lac_date_txt=lac_date_txt,
-        )
-        if hasattr(st, "html"):
-            st.html(hud_html)
-        else:
-            st.markdown(hud_html, unsafe_allow_html=True)
-
-        # ── VERIFICACIÓN DE CUMPLEAÑOS AUTOMÁTICO Y COMPLETITUD DE FICHA ──
-        import wolfy_bot
-        try:
-            import birthday_service
-            birthday_service.process_todays_birthdays_auto()
-        except Exception:
-            pass
-
-        prof_status = wolfy_bot.get_athlete_profile_status(member_id) if member_id else {"is_complete": True, "is_birthday_today": False, "pct": 100, "missing_core": []}
-
         if prof_status.get("is_birthday_today"):
             age_txt = f" por tus {prof_status['age_turning']} años" if prof_status.get("age_turning") else ""
             bday_banner = f"""
@@ -1099,37 +1141,6 @@ def render_athlete_portal() -> None:
                 wolfy_bot.render_athlete_biometric_profile_editor(
                     member_id, key_prefix="ath_quick_prof", expanded=True, is_admin=False, use_expander=False
                 )
-
-        # ── NAVEGACIÓN PRINCIPAL PERSISTENTE ESTILO TRAININGPEAKS (WEB + MÓVIL) ──
-        # Persiste la pestaña activa en `?view=...` para que nunca vuelva al inicio tras inactividad
-        # y renderiza únicamente la sección activa (WebSocket mucho más ligero y rápido).
-        prof_tab_lbl = "👤 Perfil ⚠️" if (member_id and not prof_status.get("is_complete")) else "👤 Perfil"
-        _ath_view_keys = ["salud", "planes", "wolfy", "sangre", "lactato", "sueno", "perfil"]
-        _ath_view_labels = {
-            "salud": "📈 Salud y Carga",
-            "planes": "🏁 Planes",
-            "wolfy": "🐺 Wolfy AI",
-            "sangre": "🩸 Sangre",
-            "lactato": "🧪 Lactato",
-            "sueno": "💤 Sueño",
-            "perfil": prof_tab_lbl,
-        }
-        if "ath_active_nav" not in st.session_state:
-            _qp_view = str(st.query_params.get("view", "") or "").strip().lower()
-            st.session_state["ath_active_nav"] = _qp_view if _qp_view in _ath_view_keys else "salud"
-        elif st.session_state["ath_active_nav"] not in _ath_view_keys:
-            st.session_state["ath_active_nav"] = "salud"
-
-        active_ath_view = st.radio(
-            "Sección del Portal",
-            _ath_view_keys,
-            horizontal=True,
-            format_func=lambda k: _ath_view_labels.get(k, k),
-            key="ath_active_nav",
-            label_visibility="collapsed",
-        )
-        if st.query_params.get("view") != active_ath_view:
-            st.query_params["view"] = active_ath_view
 
         # ══════════════════════════════════════════════════════════════════
         #  SECCIÓN: WOLFY AI COACH (MENTOR DEPORTIVO Y ASISTENTE ALPHAX)

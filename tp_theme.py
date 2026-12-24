@@ -16,7 +16,7 @@ from datetime import date
 import html as _html
 from typing import Any, Dict, List, Optional
 
-THEME_VERSION = "2026-12-02-v7"
+THEME_VERSION = "2026-12-24-nav-v8"
 
 
 _FONTS_LINK = (
@@ -257,72 +257,139 @@ button[data-baseweb="tab"][aria-selected="true"] {{
 div[data-baseweb="tab-border"], div[data-baseweb="tab-highlight"] {{ display: none !important; }}
 
 /* ── Navegación Stateful Persistente del Atleta (.st-key-ath_active_nav) ── */
+/* Alto contraste (azul eléctrico + botón activo dorado/ámbar) + indicador claro de deslizamiento */
+@keyframes tp-swipe-nudge {{
+    0%, 100% {{ transform: translateX(0px); }}
+    50% {{ transform: translateX(4px); }}
+}}
+.tp-nav-header {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 4px 2px 6px 2px;
+    padding: 0 2px;
+}}
+.tp-nav-title {{
+    font-family: var(--ax-font-display);
+    font-size: 0.74rem;
+    font-weight: 900;
+    letter-spacing: 0.85px;
+    text-transform: uppercase;
+    color: #38BDF8;
+}}
+.tp-nav-swipe-hint {{
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: rgba(250, 204, 21, 0.16);
+    border: 1px solid rgba(250, 204, 21, 0.55);
+    color: #FDE047;
+    font-family: var(--ax-font-display);
+    font-size: 0.71rem;
+    font-weight: 800;
+    padding: 3px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+}}
+.tp-nav-swipe-arrow {{
+    display: inline-block;
+    animation: tp-swipe-nudge 1.4s ease-in-out infinite;
+}}
 .st-key-ath_active_nav {{
-    position: sticky !important;
-    top: 0.2rem !important;
-    z-index: 50 !important;
-    margin-bottom: 14px !important;
+    position: relative !important;
+    z-index: 20 !important;
+    margin-top: 0 !important;
+    margin-bottom: 12px !important;
+}}
+.st-key-ath_active_nav::after {{
+    content: "";
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    bottom: 12px;
+    width: 30px;
+    border-radius: 0 14px 14px 0;
+    background: linear-gradient(90deg, rgba(22, 41, 75, 0) 0%, rgba(16, 30, 56, 0.92) 100%);
+    pointer-events: none;
+    z-index: 2;
 }}
 .st-key-ath_active_nav div[role="radiogroup"] {{
     display: flex !important;
     flex-direction: row !important;
     flex-wrap: nowrap !important;
     align-items: stretch !important;
-    gap: 6px !important;
-    padding: 6px !important;
-    background: rgba(11, 16, 28, 0.94) !important;
-    backdrop-filter: blur(12px) !important;
-    -webkit-backdrop-filter: blur(12px) !important;
-    border: 1px solid var(--ax-border) !important;
-    border-radius: 14px !important;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42) !important;
+    gap: 8px !important;
+    padding: 10px 26px 12px 10px !important;
+    background: linear-gradient(135deg, #101E38 0%, #16294B 100%) !important;
+    border: 2px solid rgba(56, 189, 248, 0.55) !important;
+    border-radius: 16px !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
     overflow-x: auto !important;
     -webkit-overflow-scrolling: touch !important;
     scroll-snap-type: x proximity !important;
-    scrollbar-width: none !important;
+    scrollbar-width: thin !important;
+    scrollbar-color: #FACC15 rgba(255, 255, 255, 0.14) !important;
 }}
-.st-key-ath_active_nav div[role="radiogroup"]::-webkit-scrollbar {{ display: none !important; }}
+.st-key-ath_active_nav div[role="radiogroup"]::-webkit-scrollbar {{
+    height: 6px !important;
+    display: block !important;
+}}
+.st-key-ath_active_nav div[role="radiogroup"]::-webkit-scrollbar-track {{
+    background: rgba(255, 255, 255, 0.10) !important;
+    border-radius: 999px !important;
+    margin: 0 10px !important;
+}}
+.st-key-ath_active_nav div[role="radiogroup"]::-webkit-scrollbar-thumb {{
+    background: linear-gradient(90deg, #FACC15, #F59E0B) !important;
+    border-radius: 999px !important;
+}}
 .st-key-ath_active_nav div[role="radiogroup"] label {{
     margin: 0 !important;
-    padding: 9px 13px !important;
-    min-height: 44px !important;
-    border-radius: 10px !important;
-    border: 1px solid transparent !important;
-    background: transparent !important;
-    flex: 1 0 auto !important;
+    padding: 10px 15px !important;
+    min-height: 46px !important;
+    border-radius: 12px !important;
+    border: 1.5px solid rgba(96, 165, 250, 0.65) !important;
+    background: linear-gradient(180deg, #1E3A63 0%, #152B4D 100%) !important;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.30) !important;
+    flex: 0 0 auto !important;
     justify-content: center !important;
     align-items: center !important;
     scroll-snap-align: start !important;
     cursor: pointer !important;
-    transition: background 0.16s ease, border-color 0.16s ease !important;
+    transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease !important;
 }}
 .st-key-ath_active_nav div[role="radiogroup"] label > div:first-child {{
     display: none !important;
 }}
 .st-key-ath_active_nav div[role="radiogroup"] label p {{
     font-family: var(--ax-font-display) !important;
-    font-size: 0.84rem !important;
-    font-weight: 700 !important;
-    color: var(--ax-muted) !important;
+    font-size: 0.88rem !important;
+    font-weight: 800 !important;
+    color: #FFFFFF !important;
     white-space: nowrap !important;
     margin: 0 !important;
+    letter-spacing: 0.15px !important;
 }}
 .st-key-ath_active_nav div[role="radiogroup"] label:hover {{
-    background: rgba(148, 163, 184, 0.09) !important;
+    background: linear-gradient(180deg, #254B80 0%, #1A3762 100%) !important;
+    border-color: #38BDF8 !important;
+    transform: translateY(-1px) !important;
 }}
 .st-key-ath_active_nav div[role="radiogroup"] label:hover p {{
-    color: #F8FAFC !important;
+    color: #FFFFFF !important;
 }}
 .st-key-ath_active_nav div[role="radiogroup"] label[data-checked="true"],
 .st-key-ath_active_nav div[role="radiogroup"] label:has(input:checked) {{
-    background: linear-gradient(180deg, rgba(0, 238, 255, 0.18) 0%, rgba(14, 165, 233, 0.12) 100%) !important;
-    border: 1px solid rgba(0, 238, 255, 0.50) !important;
-    box-shadow: inset 0 -2px 0 #00EEFF, 0 2px 12px rgba(0, 238, 255, 0.16) !important;
+    background: linear-gradient(135deg, #FACC15 0%, #F59E0B 100%) !important;
+    border: 2px solid #FEF08A !important;
+    box-shadow: 0 4px 18px rgba(250, 204, 21, 0.48) !important;
+    transform: translateY(-1px) !important;
 }}
 .st-key-ath_active_nav div[role="radiogroup"] label[data-checked="true"] p,
 .st-key-ath_active_nav div[role="radiogroup"] label:has(input:checked) p {{
-    color: #00EEFF !important;
-    font-weight: 800 !important;
+    color: #070B12 !important;
+    font-weight: 900 !important;
 }}
 
 /* ── Tarjetas KPI nativas de Streamlit (st.metric) estilo TrainingPeaks ── */
@@ -696,6 +763,18 @@ div[data-testid="stDataFrame"] {{
         padding: 9px 12px !important;
         font-size: 0.80rem !important;
         min-height: 44px !important;
+    }}
+    .st-key-ath_active_nav div[role="radiogroup"] {{
+        padding: 9px 26px 11px 9px !important;
+        gap: 7px !important;
+        border-radius: 14px !important;
+    }}
+    .st-key-ath_active_nav div[role="radiogroup"] label {{
+        padding: 10px 14px !important;
+        min-height: 46px !important;
+    }}
+    .st-key-ath_active_nav div[role="radiogroup"] label p {{
+        font-size: 0.86rem !important;
     }}
     .stButton > button {{
         font-size: 0.84rem !important;
