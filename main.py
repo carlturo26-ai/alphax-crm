@@ -217,7 +217,7 @@ def force_schema_update(db_engine):
 # Estilos TrainingPeaks Coach Edition × AlphaX (Web + Móvil)
 import importlib as _imp_tp_crm
 import tp_theme as _tp_crm_mod
-if getattr(_tp_crm_mod, "THEME_VERSION", "") != "2026-12-24-nav-v9":
+if getattr(_tp_crm_mod, "THEME_VERSION", "") != "2026-12-25-native-tap-v10":
     _tp_crm_mod = _imp_tp_crm.reload(_tp_crm_mod)
 css_styles = _tp_crm_mod.get_admin_tp_css()
 try:

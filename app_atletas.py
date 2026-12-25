@@ -434,7 +434,7 @@ def render_athlete_portal() -> None:
     # Estilos TrainingPeaks × AlphaX (Web Dashboard + Móvil PWA)
     import importlib as _imp_tp_ath
     import tp_theme as _tp_ath_mod
-    if getattr(_tp_ath_mod, "THEME_VERSION", "") != "2026-12-24-nav-v9":
+    if getattr(_tp_ath_mod, "THEME_VERSION", "") != "2026-12-25-native-tap-v10":
         _tp_ath_mod = _imp_tp_ath.reload(_tp_ath_mod)
     css_styles = _tp_ath_mod.get_athlete_tp_css()
     if hasattr(st, "html"):
@@ -576,15 +576,7 @@ def render_athlete_portal() -> None:
             _render_inactive_member_notice(denied_name)
 
         # LOGIN / REGISTRO / RECUPERACIÓN DE CONTRASEÑA
-        col_acc, col_ref = st.columns([2.8, 1.2])
-        with col_acc:
-            st.subheader("👤 Acceso de Atleta")
-        with col_ref:
-            if st.button("🔄 Refrescar", key="sync_login_btn", use_container_width=True, help="Refrescar aplicación"):
-                st.cache_data.clear()
-                st.cache_resource.clear()
-                st.query_params["_t"] = str(int(datetime.now().timestamp()))
-                st.rerun()
+        st.subheader("👤 Acceso de Atleta")
         tab1, tab2, tab3 = st.tabs(["🔐 Iniciar Sesión", "🆕 Crear Cuenta", "🔑 Recuperar Contraseña"])
 
         with tab1:
@@ -920,17 +912,12 @@ def render_athlete_portal() -> None:
         else:
             badge_html = """<span style="background: rgba(255, 75, 75, 0.20); color: #FF6B6B; border: 1px solid #FF4B4B; font-size: 0.68rem; font-weight: 800; padding: 3px 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px;">🚨 Pago Vencido</span>"""
 
-        # Fallback URL (?jump=avatar|pmc|rec|phys|planes|perfil|lactato) si el navegador navegó por enlace directo
-        _qp_jump = str(st.query_params.get("jump", "") or "").strip().lower()
-        if _qp_jump:
+        # Limpiar parámetro heredado ?jump si alguien entra con un enlace viejo
+        if "jump" in st.query_params:
             st.query_params.pop("jump", None)
-            if _qp_jump == "avatar":
-                st.session_state["show_avatar_editor"] = True
-            else:
-                _apply_tp_card_jump(_qp_jump, member_id)
 
-        # ── CABECERA ESTILO TRAININGPEAKS (FOTO + NOMBRE/ACTIVO + CTL/ATL/TSB + META) ──
-        prof_html = _tp_ath_mod.build_tp_athlete_topbar_html(
+        # ── CABECERA INTERACTIVA 100% NATIVA (FOTO -> CAMBIAR FOTO, NOMBRE -> PERFIL, FITNESS/ATL/TSB -> PMC) ──
+        identity_html, pmc_html = _tp_ath_mod.build_tp_athlete_topbar_parts(
             athlete_name=atleta,
             badge_html=badge_html,
             intervals_latest=icu_latest,
@@ -940,12 +927,41 @@ def render_athlete_portal() -> None:
             avatar_b64=member_avatar_b64,
             device_name="Garmin",
         )
-        if hasattr(st, "html"):
-            st.html(prof_html)
-        else:
-            st.markdown(prof_html, unsafe_allow_html=True)
+        with st.container(key="tp_topbar_card"):
+            with st.container(key="tp_topbar_identity"):
+                if hasattr(st, "html"):
+                    st.html(identity_html)
+                else:
+                    st.markdown(identity_html, unsafe_allow_html=True)
+                st.button(
+                    "📷 Cambiar foto",
+                    key="btn_tap_avatar",
+                    on_click=_apply_tp_card_jump,
+                    args=("avatar", member_id),
+                    help="Toca tu foto para cambiarla",
+                )
+                st.button(
+                    "👤 Ir a mi perfil",
+                    key="btn_tap_perfil",
+                    on_click=_apply_tp_card_jump,
+                    args=("perfil", member_id),
+                    help="Abrir mi Perfil de Deportista",
+                )
 
-        # Panel inline instantáneo para cambiar la foto al tocar el avatar (100% estable en iOS Safari)
+            with st.container(key="tp_topbar_pmc"):
+                if hasattr(st, "html"):
+                    st.html(pmc_html)
+                else:
+                    st.markdown(pmc_html, unsafe_allow_html=True)
+                st.button(
+                    "📈 Ver Fitness, Fatiga y Forma",
+                    key="btn_tap_pmc",
+                    on_click=_apply_tp_card_jump,
+                    args=("pmc", member_id),
+                    help="Ir a la gráfica de Fitness (CTL), Fatiga (ATL) y Forma (TSB)",
+                )
+
+        # Panel inline instantáneo para cambiar la foto (SOLO se abre al tocar tu foto de perfil)
         if st.session_state.get("show_avatar_editor"):
             with st.container(border=True):
                 c_avh1, c_avh2 = st.columns([3.0, 1.0], vertical_alignment="center")
@@ -957,15 +973,23 @@ def render_athlete_portal() -> None:
                         st.rerun()
                 _render_avatar_uploader_panel(member_id, member_avatar_b64, key_prefix="top_tap")
 
-        # Banner inmediato si hay alertas de recuperación Garmin / Intervals
+        # Banner inmediato si hay alertas de recuperación Garmin / Intervals (clicable -> Recuperación)
         if icu_alerts:
             al_banner = _tp_ath_mod.build_tp_athlete_alerts_banner_html(icu_alerts)
-            if hasattr(st, "html"):
-                st.html(al_banner)
-            else:
-                st.markdown(al_banner, unsafe_allow_html=True)
+            with st.container(key="tp_card_alerts"):
+                if hasattr(st, "html"):
+                    st.html(al_banner)
+                else:
+                    st.markdown(al_banner, unsafe_allow_html=True)
+                st.button(
+                    "🚨 Ver alertas de recuperación",
+                    key="btn_tap_alerts",
+                    on_click=_apply_tp_card_jump,
+                    args=("rec", member_id),
+                    help="Ir a Salud y Recuperación",
+                )
 
-        # ── RESUMEN SUPERIOR TRAININGPEAKS: RECUPERACIÓN HOY (HRV · FC REPOSO · SUEÑO) + UMBRAL FTP ──
+        # ── RESUMEN SUPERIOR INTERACTIVO: RECUPERACIÓN HOY (HRV · RHR · SUEÑO) + UMBRAL FTP ──
         if latest_lac:
             if latest_lac.lt2_power:
                 lac_lt2_txt = f"{latest_lac.lt2_power:.0f}<span style='font-size:0.75rem; color:#FFD700;'> W</span>"
@@ -986,7 +1010,7 @@ def render_athlete_portal() -> None:
             lac_sub_txt = "Sin prueba"
             lac_date_txt = "Pendiente"
 
-        hud_html = _tp_ath_mod.build_tp_athlete_home_grid_html(
+        rec_card_html, ftp_card_html, ftp_action = _tp_ath_mod.build_tp_athlete_home_cards(
             intervals_latest=icu_latest,
             intervals_snapshot=icu_snapshot,
             intervals_alerts=icu_alerts,
@@ -994,10 +1018,32 @@ def render_athlete_portal() -> None:
             lac_sub_txt=lac_sub_txt,
             lac_date_txt=lac_date_txt,
         )
-        if hasattr(st, "html"):
-            st.html(hud_html)
-        else:
-            st.markdown(hud_html, unsafe_allow_html=True)
+        with st.container(key="tp_rec_ftp_shell"):
+            with st.container(key="tp_card_rec"):
+                if hasattr(st, "html"):
+                    st.html(rec_card_html)
+                else:
+                    st.markdown(rec_card_html, unsafe_allow_html=True)
+                st.button(
+                    "❤️ Ver Recuperación de Hoy",
+                    key="btn_tap_rec",
+                    on_click=_apply_tp_card_jump,
+                    args=("rec", member_id),
+                    help="Ir a HRV, FC en Reposo y Sueño",
+                )
+
+            with st.container(key="tp_card_ftp"):
+                if hasattr(st, "html"):
+                    st.html(ftp_card_html)
+                else:
+                    st.markdown(ftp_card_html, unsafe_allow_html=True)
+                st.button(
+                    "⚡ Ver Perfil de Potencia",
+                    key="btn_tap_ftp",
+                    on_click=_apply_tp_card_jump,
+                    args=(ftp_action, member_id),
+                    help="Ir a tu Perfil de Potencia, mFTP, Curva y Zonas",
+                )
 
         # Verificar estado de ficha y cumpleaños antes de pintar el menú (para badge de Perfil)
         import wolfy_bot
@@ -1050,81 +1096,23 @@ def render_athlete_portal() -> None:
         if st.query_params.get("view") != active_ath_view:
             st.query_params["view"] = active_ath_view
 
-        with st.container(key="tp_nav_triggers"):
-            for _trig_act in ("avatar", "pmc", "rec", "phys", "lactato", "planes", "perfil"):
-                st.button(
-                    _trig_act,
-                    key=f"tp_go_{_trig_act}",
-                    on_click=_apply_tp_card_jump,
-                    args=(_trig_act, member_id),
+        # Desplazamiento suave opcional hacia la sección elegida al tocar tarjetas superiores
+        if st.session_state.pop("tp_scroll_to_content", False):
+            try:
+                import streamlit.components.v1 as _st_components
+                _st_components.html(
+                    """<script>
+                    setTimeout(function() {
+                        try {
+                            const anchor = window.parent.document.getElementById('tp-content-anchor');
+                            if (anchor) anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        } catch (e) {}
+                    }, 120);
+                    </script>""",
+                    height=0,
                 )
-
-        # ── BOTONES DE UTILIDAD (REFRESCAR / SALIR) DEBAJO DEL MENÚ PRINCIPAL ──
-        col_sync, col_logout = st.columns([1, 1])
-        with col_sync:
-            if st.button("🔄 Refrescar", key="sync_btn", use_container_width=True, help="Refresca y sincroniza la última versión en tu teléfono"):
-                st.cache_data.clear()
-                st.cache_resource.clear()
-                st.query_params["_t"] = str(int(datetime.now().timestamp()))
-                st.toast("⚡ AlphaX actualizado con éxito", icon="🔄")
-                st.rerun()
-
-        with col_logout:
-            if st.button("Salir", key="logout_btn", use_container_width=True):
-                st.session_state["athlete_user"] = None
-                st.session_state["athlete_member_id"] = None
-                st.session_state["logged_out"] = True
-                st.session_state["show_avatar_editor"] = False
-                try:
-                    cookie_controller.set(ATHLETE_COOKIE_NAME, "", max_age=0)
-                    cookie_controller.set("athlete_user_cookie", "", max_age=0)
-                except Exception:
-                    pass
-                st.query_params.clear()
-                st.query_params["app"] = "atletas"
-                st.rerun()
-
-        # Puente JS ligero (height=0): convierte clics en Avatar/PMC/Recuperación/FTP en navegación
-        # instantánea sin recarga completa y desplaza suavemente hacia la gráfica correspondiente.
-        _should_scroll_now = bool(st.session_state.pop("tp_scroll_to_content", False))
-        try:
-            import streamlit.components.v1 as _st_components
-            _st_components.html(
-                f"""<script>
-                (function() {{
-                    try {{
-                        const pWin = window.parent;
-                        const pDoc = pWin.document;
-                        if (!pWin.__axTpCardNavBound) {{
-                            pWin.__axTpCardNavBound = true;
-                            pDoc.addEventListener('click', function(ev) {{
-                                const link = ev.target && ev.target.closest ? ev.target.closest('a[data-tp-action]') : null;
-                                if (!link) return;
-                                const act = link.getAttribute('data-tp-action');
-                                if (!act) return;
-                                const btn = pDoc.querySelector('.st-key-tp_go_' + act + ' button');
-                                if (btn) {{
-                                    ev.preventDefault();
-                                    ev.stopPropagation();
-                                    btn.click();
-                                }}
-                            }}, true);
-                        }}
-                        if ({'true' if _should_scroll_now else 'false'}) {{
-                            setTimeout(function() {{
-                                const anchor = pDoc.getElementById('tp-content-anchor');
-                                if (anchor) {{
-                                    anchor.scrollIntoView({{ behavior: 'smooth', block: 'start' }});
-                                }}
-                            }}, 140);
-                        }}
-                    }} catch (e) {{}}
-                }})();
-                </script>""",
-                height=0,
-            )
-        except Exception:
-            pass
+            except Exception:
+                pass
 
         # ── AVISO DESTACADO DE MENSUALIDAD AL ENTRAR (SOLO SI NO ESTÁ AL DÍA) ──
         if not pay_status["is_paid"]:
@@ -1269,15 +1257,12 @@ def render_athlete_portal() -> None:
                 st.warning(f"No se pudo cargar tu panel de Garmin / Intervals.icu: {e_icu_p}")
 
         # ══════════════════════════════════════════════════════════════════
-        #  SECCIÓN: MI PERFIL COMPLETO (FOTO + DATOS PARA WOLFY Y CLUB)
+        #  SECCIÓN: MI PERFIL COMPLETO (DATOS PARA WOLFY Y CLUB)
         # ══════════════════════════════════════════════════════════════════
         if active_ath_view == "perfil":
             st.markdown("<h3 style='text-align: center; color: #00EEFF; font-weight: 900;'>👤 MI FICHA COMPLETA DE DEPORTISTA ALPHAX</h3>", unsafe_allow_html=True)
-            if member_id:
-                with st.expander("📷 Foto de Perfil del Deportista", expanded=not bool(member_avatar_b64)):
-                    _render_avatar_uploader_panel(member_id, member_avatar_b64, key_prefix="prof_tab")
             st.caption(
-                "Mantén actualizados tus datos personales, estatura, peso, altitud, ciudad, correo electrónico y todas tus disciplinas deportivas de interés para que Wolfy AI Coach y tu entrenador personalicen al máximo tu preparación."
+                "Mantén actualizados tus datos personales, estatura, peso, altitud, ciudad, correo electrónico y todas tus disciplinas deportivas de interés para que Wolfy AI Coach y tu entrenador personalicen al máximo tu preparación. Para cambiar tu foto, toca directamente tu foto de perfil arriba."
             )
             wolfy_bot.render_athlete_biometric_profile_editor(
                 member_id, key_prefix="ath_tab_prof", expanded=True, is_admin=False, use_expander=False
@@ -1943,6 +1928,22 @@ def render_athlete_portal() -> None:
                             st.info("Aún no tienes pruebas de lactato registradas en tu perfil.")
                 except Exception as e:
                     st.error(f"Error cargando pruebas de lactato: {e}")
+
+        # ── BOTÓN DE SALIR AL FINAL DE TODO (BIEN ABAJO) ──
+        st.markdown("---")
+        if st.button("🚪 Cerrar Sesión (Salir)", key="logout_btn", use_container_width=True):
+            st.session_state["athlete_user"] = None
+            st.session_state["athlete_member_id"] = None
+            st.session_state["logged_out"] = True
+            st.session_state["show_avatar_editor"] = False
+            try:
+                cookie_controller.set(ATHLETE_COOKIE_NAME, "", max_age=0)
+                cookie_controller.set("athlete_user_cookie", "", max_age=0)
+            except Exception:
+                pass
+            st.query_params.clear()
+            st.query_params["app"] = "atletas"
+            st.rerun()
 
         # Animación Toast de confirmación
         if st.session_state.get("show_toast"):

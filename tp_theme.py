@@ -16,7 +16,7 @@ from datetime import date
 import html as _html
 from typing import Any, Dict, List, Optional
 
-THEME_VERSION = "2026-12-24-nav-v9"
+THEME_VERSION = "2026-12-25-native-tap-v10"
 
 
 _FONTS_LINK = (
@@ -86,6 +86,7 @@ body, .stApp {{
         radial-gradient(ellipse 80% 45% at 50% -10%, rgba(0, 238, 255, 0.09) 0%, transparent 65%),
         radial-gradient(ellipse 50% 40% at 100% 0%, rgba(56, 189, 248, 0.05) 0%, transparent 60%) !important;
     background-attachment: fixed !important;
+    overscroll-behavior-y: auto !important;
 }}
 h1, h2, h3, h4, .tp-kpi-val, .tp-topbar-name {{
     font-family: var(--ax-font-display) !important;
@@ -461,22 +462,6 @@ div[data-testid="stDataFrame"] {{
     position: relative;
     flex-shrink: 0;
 }}
-.tp-tap-link {{
-    text-decoration: none !important;
-    color: inherit !important;
-    display: block;
-    cursor: pointer;
-    -webkit-tap-highlight-color: rgba(0, 238, 255, 0.18);
-}}
-.tp-avatar-link {{
-    display: inline-block;
-    border-radius: 50%;
-    transition: transform 0.16s ease, filter 0.16s ease;
-}}
-.tp-avatar-link:hover {{
-    transform: scale(1.06);
-    filter: drop-shadow(0 0 10px rgba(0, 238, 255, 0.55));
-}}
 .tp-avatar-cam-badge {{
     position: absolute;
     bottom: -3px;
@@ -494,61 +479,157 @@ div[data-testid="stDataFrame"] {{
     justify-content: center;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
 }}
-.tp-name-link {{
-    display: inline-block;
-    max-width: 100%;
-    border-radius: 6px;
-    transition: color 0.15s ease;
+.tp-card-go {{
+    font-size: 0.64rem;
+    font-weight: 800;
+    color: #38BDF8;
+    opacity: 0.92;
+    white-space: nowrap;
 }}
-.tp-name-link:hover .tp-topbar-name {{
-    color: #00EEFF;
-    text-decoration: underline;
-    text-underline-offset: 3px;
+
+/* ── Contenedores interactivos 100% nativos de Streamlit (cero recarga, cero pérdida de sesión) ── */
+.st-key-tp_topbar_card {{
+    background: linear-gradient(180deg, #11192A 0%, #0C1220 100%) !important;
+    border: 1px solid var(--ax-border) !important;
+    border-top: 2.5px solid var(--ax-cyan) !important;
+    border-radius: 14px !important;
+    padding: 12px 16px !important;
+    margin-bottom: 10px !important;
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.42) !important;
 }}
-.tp-chip-race-link {{
-    display: inline-flex;
-    transition: transform 0.15s ease, filter 0.15s ease;
+.st-key-tp_topbar_identity {{
+    position: relative !important;
+    flex: 1 1 230px !important;
+    min-width: 0 !important;
+    gap: 0 !important;
 }}
-.tp-chip-race-link:hover {{
-    transform: translateY(-1px);
-    filter: brightness(1.15);
+.st-key-tp_topbar_pmc {{
+    position: relative !important;
+    flex: 0 1 auto !important;
+    gap: 0 !important;
 }}
-.tp-pmc-clickable {{
-    transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+.st-key-tp_card_alerts {{
+    position: relative !important;
+    gap: 0 !important;
+    margin: 4px 0 10px 0 !important;
 }}
-.tp-pmc-clickable:hover {{
+.st-key-tp_rec_ftp_shell {{
+    display: grid !important;
+    grid-template-columns: minmax(0, 2.35fr) minmax(0, 1fr) !important;
+    gap: 10px !important;
+    margin: 4px 0 12px 0 !important;
+    align-items: stretch !important;
+}}
+.st-key-tp_card_rec,
+.st-key-tp_card_ftp {{
+    position: relative !important;
+    gap: 0 !important;
+    height: 100% !important;
+}}
+.st-key-tp_card_rec > div:first-child,
+.st-key-tp_card_ftp > div:first-child,
+.st-key-tp_card_rec .tp-card,
+.st-key-tp_card_ftp .tp-card {{
+    height: 100% !important;
+}}
+
+/* Botones nativos invisibles superpuestos exactamente sobre cada tarjeta y avatar */
+.st-key-btn_tap_avatar {{
+    position: absolute !important;
+    top: -3px !important;
+    left: -3px !important;
+    width: 52px !important;
+    height: 52px !important;
+    z-index: 9 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}}
+.st-key-btn_tap_perfil {{
+    position: absolute !important;
+    top: 0 !important;
+    left: 56px !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    z-index: 7 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}}
+.st-key-btn_tap_pmc,
+.st-key-btn_tap_alerts,
+.st-key-btn_tap_rec,
+.st-key-btn_tap_ftp {{
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    z-index: 8 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}}
+.st-key-btn_tap_avatar > div,
+.st-key-btn_tap_perfil > div,
+.st-key-btn_tap_pmc > div,
+.st-key-btn_tap_alerts > div,
+.st-key-btn_tap_rec > div,
+.st-key-btn_tap_ftp > div {{
+    width: 100% !important;
+    height: 100% !important;
+}}
+.st-key-btn_tap_avatar button,
+.st-key-btn_tap_perfil button,
+.st-key-btn_tap_pmc button,
+.st-key-btn_tap_alerts button,
+.st-key-btn_tap_rec button,
+.st-key-btn_tap_ftp button {{
+    width: 100% !important;
+    height: 100% !important;
+    min-height: 100% !important;
+    opacity: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    cursor: pointer !important;
+}}
+.st-key-btn_tap_avatar button {{
+    border-radius: 50% !important;
+}}
+.st-key-tp_topbar_pmc:hover .tp-pmc-pill {{
     transform: translateY(-2px);
     background: rgba(15, 28, 48, 0.92);
     border-color: rgba(0, 238, 255, 0.55);
     box-shadow: 0 4px 14px rgba(0, 238, 255, 0.18);
 }}
-.tp-card-interactive {{
-    transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
-}}
-.tp-card-interactive:hover {{
+.st-key-tp_card_rec:hover .tp-card,
+.st-key-tp_card_ftp:hover .tp-card,
+.st-key-tp_card_alerts:hover .tp-alert-strip {{
     transform: translateY(-2px);
     border-color: rgba(0, 238, 255, 0.52);
     box-shadow: 0 8px 22px rgba(0, 238, 255, 0.16);
-    background: #131D30;
 }}
-.tp-card-go {{
-    font-size: 0.64rem;
-    font-weight: 800;
-    color: #38BDF8;
-    opacity: 0.9;
-    white-space: nowrap;
+.tp-pmc-pill,
+.tp-card,
+.tp-alert-strip {{
+    transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
 }}
-/* Contenedor oculto de botones puente para navegación instantánea sin recarga */
-.st-key-tp_nav_triggers {{
-    position: fixed !important;
-    width: 1px !important;
-    height: 1px !important;
-    overflow: hidden !important;
-    opacity: 0 !important;
-    pointer-events: none !important;
-    clip-path: inset(50%) !important;
-    margin: 0 !important;
-    padding: 0 !important;
+/* Botón Cerrar Sesión al final de la app */
+.st-key-logout_btn button {{
+    border: 1px solid rgba(255, 75, 75, 0.42) !important;
+    color: #FCA5A5 !important;
+    background: rgba(255, 75, 75, 0.08) !important;
+}}
+.st-key-logout_btn button:hover {{
+    border-color: #FF4B4B !important;
+    color: #FFFFFF !important;
+    background: rgba(255, 75, 75, 0.22) !important;
+    box-shadow: 0 4px 14px rgba(255, 75, 75, 0.25) !important;
 }}
 /* Sub-pestañas stateful de Salud / Carga / Potencia (Intervals.icu) */
 [class*="st-key-ath_icu_"][class*="_subtab"] div[role="radiogroup"],
@@ -854,9 +935,29 @@ div[data-testid="stDataFrame"] {{
         padding-right: 0.68rem !important;
         padding-bottom: calc(2.2rem + env(safe-area-inset-bottom, 0px)) !important;
     }}
-    .tp-topbar {{
-        padding: 10px 11px;
-        gap: 9px;
+    .tp-topbar,
+    .st-key-tp_topbar_card {{
+        flex-direction: column !important;
+        align-items: stretch !important;
+        padding: 10px 11px !important;
+        gap: 9px !important;
+    }}
+    .st-key-tp_topbar_identity,
+    .st-key-tp_topbar_pmc {{
+        width: 100% !important;
+        flex: 1 1 auto !important;
+    }}
+    .st-key-btn_tap_avatar {{
+        width: 46px !important;
+        height: 46px !important;
+    }}
+    .st-key-btn_tap_perfil {{
+        left: 50px !important;
+    }}
+    .st-key-tp_rec_ftp_shell {{
+        grid-template-columns: 1fr !important;
+        gap: 8px !important;
+        margin: 4px 0 10px 0 !important;
     }}
     .tp-avatar {{
         width: 38px;
@@ -1451,7 +1552,7 @@ def build_tp_athlete_topbar_html(
         else '<span class="tp-chip-dev">⌚ Dispositivo: Conectar Garmin</span>'
     )
 
-    # Countdown de objetivo principal (clicable -> lleva a Planes de Carrera)
+    # Countdown de objetivo principal
     race_chip = ""
     if goal_race_date:
         try:
@@ -1462,76 +1563,171 @@ def build_tp_athlete_topbar_html(
             if len(target_txt) > 36:
                 target_txt = target_txt[:35] + "…"
             if days_left > 1:
-                race_txt = f"🏁 Faltan {days_left} días para {_e(target_txt)}"
+                race_chip = f'<span class="tp-chip-race">🏁 Faltan {days_left} días para {_e(target_txt)}</span>'
             elif days_left == 1:
-                race_txt = f"🏁 Falta 1 día para {_e(target_txt)}"
+                race_chip = f'<span class="tp-chip-race">🏁 Falta 1 día para {_e(target_txt)}</span>'
             elif days_left == 0:
-                race_txt = f"🏁 ¡HOY es {_e(target_txt)}!"
-            else:
-                race_txt = ""
-            if race_txt:
-                race_chip = (
-                    '<a class="tp-tap-link tp-chip-race-link" data-tp-action="planes" '
-                    'href="?app=atletas&view=planes&jump=planes" target="_self" title="Ver mis Planes de Carrera">'
-                    f'<span class="tp-chip-race">{race_txt} ↗</span></a>'
-                )
+                race_chip = f'<span class="tp-chip-race">🏁 ¡HOY es {_e(target_txt)}!</span>'
         except Exception:
             race_chip = ""
     elif goal_race_name and str(goal_race_name).strip():
         r_label = str(goal_race_name).strip()
         if len(r_label) > 34:
             r_label = r_label[:33] + "…"
-        race_chip = (
-            '<a class="tp-tap-link tp-chip-race-link" data-tp-action="planes" '
-            'href="?app=atletas&view=planes&jump=planes" target="_self" title="Ver mis Planes de Carrera">'
-            f'<span class="tp-chip-race">🏁 Objetivo: {_e(r_label)} ↗</span></a>'
-        )
+        race_chip = f'<span class="tp-chip-race">🏁 Objetivo: {_e(r_label)}</span>'
 
-    return f"""
-<div class="tp-topbar">
-    <div class="tp-topbar-left">
-        <a class="tp-tap-link tp-avatar-link" data-tp-action="avatar" href="?app=atletas&jump=avatar" target="_self" title="Toca para cambiar tu foto de perfil">
-            <div class="tp-avatar-wrap">
-                <div class="tp-avatar" style="overflow:hidden;padding:0;">
-                    {avatar_inner}
-                </div>
-                <span class="tp-avatar-cam-badge" aria-hidden="true">📷</span>
-            </div>
-        </a>
-        <div class="tp-topbar-meta">
-            <div class="tp-topbar-name-row">
-                <a class="tp-tap-link tp-name-link" data-tp-action="perfil" href="?app=atletas&view=perfil&jump=perfil" target="_self" title="Ir a mi Perfil de Deportista">
-                    <div class="tp-topbar-name">{_e(athlete_name)}</div>
-                </a>
-                {badge_html}
-            </div>
-            <div class="tp-topbar-sub">
-                <span class="tp-chip-brand">⚡ ALPHAX PRO</span>
-                {dev_chip}
-                {race_chip}
-            </div>
+    identity_html = f"""
+<div class="tp-topbar-left">
+    <div class="tp-avatar-wrap" title="Toca tu foto para cambiarla">
+        <div class="tp-avatar" style="overflow:hidden;padding:0;">
+            {avatar_inner}
         </div>
+        <span class="tp-avatar-cam-badge" aria-hidden="true">📷</span>
     </div>
-
-    <div class="tp-pmc-strip" aria-label="Performance Management Chart">
-        <a class="tp-tap-link tp-pmc-pill tp-pmc-clickable" data-tp-action="pmc" href="?app=atletas&view=salud&sub=pmc&jump=pmc" target="_self" title="Ver gráfica de Fitness, Fatiga y Forma (PMC)" style="border-top:2.5px solid #2B8AEF;">
-            <div class="tp-pmc-lbl" style="color:#93C5FD;">Fitness · CTL ↗</div>
-            <div class="tp-pmc-val" style="color:#38BDF8;">{ctl_txt}</div>
-            <div class="tp-pmc-sub" style="color:#7DD3FC;">{_e(ramp_txt)}</div>
-        </a>
-        <a class="tp-tap-link tp-pmc-pill tp-pmc-clickable" data-tp-action="pmc" href="?app=atletas&view=salud&sub=pmc&jump=pmc" target="_self" title="Ver gráfica de Fitness, Fatiga y Forma (PMC)" style="border-top:2.5px solid #EC4899;">
-            <div class="tp-pmc-lbl" style="color:#F9A8D4;">Fatigue · ATL ↗</div>
-            <div class="tp-pmc-val" style="color:#F472B6;">{atl_txt}</div>
-            <div class="tp-pmc-sub" style="color:#F9A8D4;">Fatiga</div>
-        </a>
-        <a class="tp-tap-link tp-pmc-pill tp-pmc-clickable" data-tp-action="pmc" href="?app=atletas&view=salud&sub=pmc&jump=pmc" target="_self" title="Ver gráfica de Fitness, Fatiga y Forma (PMC)" style="border-top:2.5px solid #FACC15;">
-            <div class="tp-pmc-lbl" style="color:#FEF08A;">Form · TSB ↗</div>
-            <div class="tp-pmc-val" style="color:#FACC15;">{tsb_txt}</div>
-            <div class="tp-pmc-sub" style="color:#FDE047;">{_e(tsb_lbl)}</div>
-        </a>
+    <div class="tp-topbar-meta">
+        <div class="tp-topbar-name-row">
+            <div class="tp-topbar-name">{_e(athlete_name)}</div>
+            {badge_html}
+        </div>
+        <div class="tp-topbar-sub">
+            <span class="tp-chip-brand">⚡ ALPHAX PRO</span>
+            {dev_chip}
+            {race_chip}
+        </div>
     </div>
 </div>
 """
+
+    pmc_html = f"""
+<div class="tp-pmc-strip" aria-label="Performance Management Chart">
+    <div class="tp-pmc-pill" style="border-top:2.5px solid #2B8AEF;">
+        <div class="tp-pmc-lbl" style="color:#93C5FD;">Fitness · CTL ↗</div>
+        <div class="tp-pmc-val" style="color:#38BDF8;">{ctl_txt}</div>
+        <div class="tp-pmc-sub" style="color:#7DD3FC;">{_e(ramp_txt)}</div>
+    </div>
+    <div class="tp-pmc-pill" style="border-top:2.5px solid #EC4899;">
+        <div class="tp-pmc-lbl" style="color:#F9A8D4;">Fatigue · ATL ↗</div>
+        <div class="tp-pmc-val" style="color:#F472B6;">{atl_txt}</div>
+        <div class="tp-pmc-sub" style="color:#F9A8D4;">Fatiga</div>
+    </div>
+    <div class="tp-pmc-pill" style="border-top:2.5px solid #FACC15;">
+        <div class="tp-pmc-lbl" style="color:#FEF08A;">Form · TSB ↗</div>
+        <div class="tp-pmc-val" style="color:#FACC15;">{tsb_txt}</div>
+        <div class="tp-pmc-sub" style="color:#FDE047;">{_e(tsb_lbl)}</div>
+    </div>
+</div>
+"""
+    return f'<div class="tp-topbar">{identity_html}{pmc_html}</div>'
+
+
+def build_tp_athlete_topbar_parts(
+    *,
+    athlete_name: str,
+    badge_html: str,
+    intervals_latest: Optional[Dict[str, Any]] = None,
+    intervals_linked: bool = False,
+    goal_race_name: Optional[str] = None,
+    goal_race_date: Optional[Any] = None,
+    avatar_b64: Optional[str] = None,
+    device_name: str = "Garmin",
+) -> tuple[str, str]:
+    """Devuelve `(identity_html, pmc_html)` por separado para botones nativos superpuestos sin recarga."""
+    lat = intervals_latest or {}
+    ctl = lat.get("ctl")
+    atl = lat.get("atl")
+    tsb = lat.get("tsb")
+    ramp = lat.get("ramp_rate")
+
+    ctl_txt = f"{float(ctl):.0f}" if ctl is not None else "--"
+    atl_txt = f"{float(atl):.0f}" if atl is not None else "--"
+    tsb_txt = f"{float(tsb):+.0f}" if tsb is not None else "--"
+    ramp_txt = f"Ramp {float(ramp):+.1f}" if ramp is not None else "Aptitud"
+    _, _, tsb_lbl = _tsb_semantic(tsb)
+
+    if avatar_b64 and str(avatar_b64).strip():
+        avatar_inner = (
+            f'<img src="data:image/jpeg;base64,{str(avatar_b64).strip()}" alt="{_e(athlete_name)}" '
+            'style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;">'
+        )
+    else:
+        initials = _athlete_initials(athlete_name)
+        avatar_inner = (
+            f'<span style="font-family:Outfit,sans-serif;font-size:0.95rem;font-weight:900;'
+            f'color:#00EEFF;letter-spacing:0.5px;">{_e(initials)}</span>'
+        )
+
+    dev_clean = (device_name or "Garmin").strip()
+    dev_chip = (
+        f'<span class="tp-chip-dev">⌚ Dispositivo: {_e(dev_clean)}</span>'
+        if intervals_linked
+        else '<span class="tp-chip-dev">⌚ Dispositivo: Conectar Garmin</span>'
+    )
+
+    race_chip = ""
+    if goal_race_date:
+        try:
+            d_obj = goal_race_date if isinstance(goal_race_date, date) else date.fromisoformat(str(goal_race_date)[:10])
+            days_left = (d_obj - date.today()).days
+            r_label = (goal_race_name or "").strip()
+            target_txt = r_label if r_label else "tu objetivo principal"
+            if len(target_txt) > 36:
+                target_txt = target_txt[:35] + "…"
+            if days_left > 1:
+                race_chip = f'<span class="tp-chip-race">🏁 Faltan {days_left} días para {_e(target_txt)}</span>'
+            elif days_left == 1:
+                race_chip = f'<span class="tp-chip-race">🏁 Falta 1 día para {_e(target_txt)}</span>'
+            elif days_left == 0:
+                race_chip = f'<span class="tp-chip-race">🏁 ¡HOY es {_e(target_txt)}!</span>'
+        except Exception:
+            race_chip = ""
+    elif goal_race_name and str(goal_race_name).strip():
+        r_label = str(goal_race_name).strip()
+        if len(r_label) > 34:
+            r_label = r_label[:33] + "…"
+        race_chip = f'<span class="tp-chip-race">🏁 Objetivo: {_e(r_label)}</span>'
+
+    identity_html = f"""
+<div class="tp-topbar-left">
+    <div class="tp-avatar-wrap" title="Toca tu foto para cambiarla">
+        <div class="tp-avatar" style="overflow:hidden;padding:0;">
+            {avatar_inner}
+        </div>
+        <span class="tp-avatar-cam-badge" aria-hidden="true">📷</span>
+    </div>
+    <div class="tp-topbar-meta">
+        <div class="tp-topbar-name-row">
+            <div class="tp-topbar-name">{_e(athlete_name)}</div>
+            {badge_html}
+        </div>
+        <div class="tp-topbar-sub">
+            <span class="tp-chip-brand">⚡ ALPHAX PRO</span>
+            {dev_chip}
+            {race_chip}
+        </div>
+    </div>
+</div>
+"""
+
+    pmc_html = f"""
+<div class="tp-pmc-strip" aria-label="Performance Management Chart">
+    <div class="tp-pmc-pill" style="border-top:2.5px solid #2B8AEF;">
+        <div class="tp-pmc-lbl" style="color:#93C5FD;">Fitness · CTL ↗</div>
+        <div class="tp-pmc-val" style="color:#38BDF8;">{ctl_txt}</div>
+        <div class="tp-pmc-sub" style="color:#7DD3FC;">{_e(ramp_txt)}</div>
+    </div>
+    <div class="tp-pmc-pill" style="border-top:2.5px solid #EC4899;">
+        <div class="tp-pmc-lbl" style="color:#F9A8D4;">Fatigue · ATL ↗</div>
+        <div class="tp-pmc-val" style="color:#F472B6;">{atl_txt}</div>
+        <div class="tp-pmc-sub" style="color:#F9A8D4;">Fatiga</div>
+    </div>
+    <div class="tp-pmc-pill" style="border-top:2.5px solid #FACC15;">
+        <div class="tp-pmc-lbl" style="color:#FEF08A;">Form · TSB ↗</div>
+        <div class="tp-pmc-val" style="color:#FACC15;">{tsb_txt}</div>
+        <div class="tp-pmc-sub" style="color:#FDE047;">{_e(tsb_lbl)}</div>
+    </div>
+</div>
+"""
+    return identity_html, pmc_html
 
 
 def build_tp_athlete_home_grid_html(
@@ -1594,45 +1790,137 @@ def build_tp_athlete_home_grid_html(
         pwr_date = lac_date_txt
 
     pwr_action = "phys" if pwr_src == "INTERVALS.ICU" else "lactato"
-    pwr_href = "?app=atletas&view=salud&sub=phys&jump=phys" if pwr_action == "phys" else "?app=atletas&view=lactato&jump=lactato"
     pwr_go_lbl = "Perfil potencia ↗" if pwr_action == "phys" else "Ver lactato ↗"
-    pwr_tooltip = "Ir a tu Perfil de Potencia, mFTP, Curva y Zonas" if pwr_action == "phys" else "Ir a tus Pruebas de Lactato"
 
-    return f"""
-<div class="tp-rec-ftp-row">
-    <a class="tp-tap-link tp-card tp-card-interactive" data-tp-action="rec" href="?app=atletas&view=salud&sub=rec&jump=rec" target="_self" title="Ver tus métricas de HRV, FC en Reposo y Sueño" style="min-height:96px;">
-        <div class="tp-card-accent" style="background:{rec_accent};"></div>
-        <div class="tp-card-hdr">
-            <span>⌚ RECUPERACIÓN DE HOY</span>
-            <span class="tp-card-go">{_e(rec_tag)} · Ver ↗</span>
+    rec_card_html = f"""
+<div class="tp-card" style="min-height:96px;">
+    <div class="tp-card-accent" style="background:{rec_accent};"></div>
+    <div class="tp-card-hdr">
+        <span>⌚ RECUPERACIÓN DE HOY</span>
+        <span class="tp-card-go">{_e(rec_tag)} · Ver ↗</span>
+    </div>
+    <div class="tp-rec-items">
+        <div class="tp-rec-cell">
+            <div class="tp-rec-cell-lbl">HRV</div>
+            <div class="tp-rec-cell-val" style="color:#4ADE80;">{hrv_txt}</div>
         </div>
-        <div class="tp-rec-items">
-            <div class="tp-rec-cell">
-                <div class="tp-rec-cell-lbl">HRV</div>
-                <div class="tp-rec-cell-val" style="color:#4ADE80;">{hrv_txt}</div>
-            </div>
-            <div class="tp-rec-cell">
-                <div class="tp-rec-cell-lbl">FC Reposo</div>
-                <div class="tp-rec-cell-val" style="color:#FB7185;">{rhr_txt}</div>
-            </div>
-            <div class="tp-rec-cell">
-                <div class="tp-rec-cell-lbl">Sueño</div>
-                <div class="tp-rec-cell-val" style="color:#38BDF8;">{slp_txt}</div>
-            </div>
+        <div class="tp-rec-cell">
+            <div class="tp-rec-cell-lbl">FC Reposo</div>
+            <div class="tp-rec-cell-val" style="color:#FB7185;">{rhr_txt}</div>
         </div>
-    </a>
-
-    <a class="tp-tap-link tp-card tp-card-interactive" data-tp-action="{pwr_action}" href="{pwr_href}" target="_self" title="{_e(pwr_tooltip)}" style="min-height:96px;">
-        <div class="tp-card-accent" style="background:linear-gradient(90deg, #FACC15, #00EEFF);"></div>
-        <div class="tp-card-hdr"><span>{_e(pwr_title)}</span><span class="tp-card-go">{_e(pwr_go_lbl)}</span></div>
-        <div class="tp-kpi-val" style="color:#FDE047;margin:8px 0 4px 0;">{pwr_main}</div>
-        <div class="tp-card-foot">
-            <span class="tp-pill-tag" style="background:rgba(250,204,21,0.14);color:#FDE047;">{_e(pwr_sub)}</span>
-            <span class="tp-date-meta">{_e(pwr_date)}</span>
+        <div class="tp-rec-cell">
+            <div class="tp-rec-cell-lbl">Sueño</div>
+            <div class="tp-rec-cell-val" style="color:#38BDF8;">{slp_txt}</div>
         </div>
-    </a>
+    </div>
 </div>
 """
+
+    ftp_card_html = f"""
+<div class="tp-card" style="min-height:96px;">
+    <div class="tp-card-accent" style="background:linear-gradient(90deg, #FACC15, #00EEFF);"></div>
+    <div class="tp-card-hdr"><span>{_e(pwr_title)}</span><span class="tp-card-go">{_e(pwr_go_lbl)}</span></div>
+    <div class="tp-kpi-val" style="color:#FDE047;margin:8px 0 4px 0;">{pwr_main}</div>
+    <div class="tp-card-foot">
+        <span class="tp-pill-tag" style="background:rgba(250,204,21,0.14);color:#FDE047;">{_e(pwr_sub)}</span>
+        <span class="tp-date-meta">{_e(pwr_date)}</span>
+    </div>
+</div>
+"""
+    return f'<div class="tp-rec-ftp-row">{rec_card_html}{ftp_card_html}</div>'
+
+
+def build_tp_athlete_home_cards(
+    *,
+    intervals_latest: Optional[Dict[str, Any]] = None,
+    intervals_snapshot: Optional[Dict[str, Any]] = None,
+    intervals_alerts: Optional[List[Dict[str, Any]]] = None,
+    lac_lt2_html: str = "--",
+    lac_sub_txt: str = "Sin prueba",
+    lac_date_txt: str = "Pendiente",
+) -> tuple[str, str, str]:
+    """Devuelve `(rec_card_html, ftp_card_html, ftp_action)` para tarjetas 100% nativas clicables."""
+    lat = intervals_latest or {}
+    snap = intervals_snapshot or {}
+    alerts = intervals_alerts or []
+
+    hrv = lat.get("hrv")
+    rhr = lat.get("rhr")
+    slp_str = lat.get("sleep_str")
+    slp_sc = lat.get("sleep_score")
+
+    hrv_txt = f"{float(hrv):.0f} <span class='tp-kpi-unit'>ms</span>" if hrv is not None else "--"
+    rhr_txt = f"{int(round(float(rhr)))} <span class='tp-kpi-unit'>lpm</span>" if rhr is not None else "--"
+    if slp_str and slp_str != "—":
+        slp_txt = f"{_e(slp_str)}" + (f" <span class='tp-kpi-unit'>({int(slp_sc)})</span>" if slp_sc is not None else "")
+    else:
+        slp_txt = "--"
+
+    rec_date = lat.get("hrv_date") or lat.get("sleep_date") or lat.get("rhr_date") or "Hoy"
+    rec_accent = "linear-gradient(90deg, #FF4B4B, #F97316)" if alerts else "linear-gradient(90deg, #22C55E, #00EEFF)"
+    rec_tag = f"🚨 {len(alerts)} alerta(s)" if alerts else f"📅 {rec_date}"
+
+    ftp_default = snap.get("ride_ftp")
+    wt = snap.get("ride_weight_kg")
+    if ftp_default and float(ftp_default) > 20:
+        pwr_title = "⚡ UMBRAL FTP"
+        pwr_src = "INTERVALS.ICU"
+        pwr_main = f'{float(ftp_default):.0f} <span class="tp-kpi-unit">W</span>'
+        pwr_sub = f"{float(ftp_default)/float(wt):.2f} W/kg · FTP Default" if (wt and float(wt) > 25) else "FTP Default"
+        pwr_date = snap.get("synced_at") or ""
+    elif (snap.get("ride_eftp") or snap.get("ride_mftp")):
+        fallback_ftp = snap.get("ride_eftp") or snap.get("ride_mftp")
+        pwr_title = "⚡ UMBRAL FTP"
+        pwr_src = "INTERVALS.ICU"
+        pwr_main = f'{float(fallback_ftp):.0f} <span class="tp-kpi-unit">W</span>'
+        pwr_sub = f"{float(fallback_ftp)/float(wt):.2f} W/kg" if (wt and float(wt) > 25) else "Ciclismo"
+        pwr_date = snap.get("synced_at") or ""
+    else:
+        pwr_title = "⚡ UMBRAL FTP / LT2"
+        pwr_src = "LACTATO"
+        pwr_main = lac_lt2_html
+        pwr_sub = lac_sub_txt
+        pwr_date = lac_date_txt
+
+    pwr_action = "phys" if pwr_src == "INTERVALS.ICU" else "lactato"
+    pwr_go_lbl = "Perfil potencia ↗" if pwr_action == "phys" else "Ver lactato ↗"
+
+    rec_card_html = f"""
+<div class="tp-card" style="min-height:96px;">
+    <div class="tp-card-accent" style="background:{rec_accent};"></div>
+    <div class="tp-card-hdr">
+        <span>⌚ RECUPERACIÓN DE HOY</span>
+        <span class="tp-card-go">{_e(rec_tag)} · Ver ↗</span>
+    </div>
+    <div class="tp-rec-items">
+        <div class="tp-rec-cell">
+            <div class="tp-rec-cell-lbl">HRV</div>
+            <div class="tp-rec-cell-val" style="color:#4ADE80;">{hrv_txt}</div>
+        </div>
+        <div class="tp-rec-cell">
+            <div class="tp-rec-cell-lbl">FC Reposo</div>
+            <div class="tp-rec-cell-val" style="color:#FB7185;">{rhr_txt}</div>
+        </div>
+        <div class="tp-rec-cell">
+            <div class="tp-rec-cell-lbl">Sueño</div>
+            <div class="tp-rec-cell-val" style="color:#38BDF8;">{slp_txt}</div>
+        </div>
+    </div>
+</div>
+"""
+
+    ftp_card_html = f"""
+<div class="tp-card" style="min-height:96px;">
+    <div class="tp-card-accent" style="background:linear-gradient(90deg, #FACC15, #00EEFF);"></div>
+    <div class="tp-card-hdr"><span>{_e(pwr_title)}</span><span class="tp-card-go">{_e(pwr_go_lbl)}</span></div>
+    <div class="tp-kpi-val" style="color:#FDE047;margin:8px 0 4px 0;">{pwr_main}</div>
+    <div class="tp-card-foot">
+        <span class="tp-pill-tag" style="background:rgba(250,204,21,0.14);color:#FDE047;">{_e(pwr_sub)}</span>
+        <span class="tp-date-meta">{_e(pwr_date)}</span>
+    </div>
+</div>
+"""
+    return rec_card_html, ftp_card_html, pwr_action
 
 
 def build_tp_athlete_alerts_banner_html(alerts: Optional[List[Dict[str, Any]]]) -> str:
@@ -1650,13 +1938,12 @@ def build_tp_athlete_alerts_banner_html(alerts: Optional[List[Dict[str, Any]]]) 
             f'{"🚨" if sev == "critical" else "⚠️"} {_e(a.get("title", ""))}</span>'
         )
     return (
-        '<a class="tp-tap-link tp-alert-strip tp-card-interactive" data-tp-action="rec" '
-        'href="?app=atletas&view=salud&sub=rec&jump=rec" target="_self" title="Ver métricas de recuperación">'
+        '<div class="tp-alert-strip">'
         '<span style="color:#FF6B6B;font-weight:900;font-size:0.78rem;letter-spacing:0.4px;text-transform:uppercase;">'
         'ALERTA DE RECUPERACIÓN (GARMIN):</span>'
         + "".join(chips)
         + '<span class="tp-card-go" style="margin-left:auto;">Ver detalle ↗</span>'
-        + "</a>"
+        + "</div>"
     )
 
 
