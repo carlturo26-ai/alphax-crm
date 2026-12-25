@@ -22,7 +22,7 @@ import streamlit as st
 
 import intervals_service as _icu_mod
 
-UI_VERSION = "2026-12-24-interactive"
+UI_VERSION = "2026-12-25-clean-tabs"
 _PLOTLY_SCRUB_CONFIG = {
     "displayModeBar": False,
     "scrollZoom": False,
@@ -562,9 +562,9 @@ def render_athlete_intervals_tab(
     # Sub-pestañas stateful (permiten salto directo desde las tarjetas PMC / Recuperación / FTP)
     _icu_sub_keys = ["pmc", "rec", "phys"]
     _icu_sub_labels = {
-        "pmc": "📈 Carga PMC (CTL / ATL / TSB)",
-        "rec": "❤️ Salud y Recuperación (HRV · RHR · Sueño)",
-        "phys": "⚡ FTP, Curva de Potencia y Zonas (W / FC)",
+        "pmc": "📈 Carga",
+        "rec": "❤️ Salud y Recuperación",
+        "phys": "⚡ Curva de Potencia",
     }
     subtab_key = f"{key_prefix}_subtab"
     if subtab_key not in st.session_state or st.session_state[subtab_key] not in _icu_sub_keys:

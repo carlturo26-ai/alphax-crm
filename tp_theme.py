@@ -16,7 +16,7 @@ from datetime import date
 import html as _html
 from typing import Any, Dict, List, Optional
 
-THEME_VERSION = "2026-12-25-native-tap-v10"
+THEME_VERSION = "2026-12-25-avatar-zoom-v11"
 
 
 _FONTS_LINK = (
@@ -454,7 +454,7 @@ div[data-testid="stDataFrame"] {{
 .tp-topbar-left {{
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 16px;
     min-width: 0;
     flex: 1 1 220px;
 }}
@@ -464,20 +464,20 @@ div[data-testid="stDataFrame"] {{
 }}
 .tp-avatar-cam-badge {{
     position: absolute;
-    bottom: -3px;
-    right: -3px;
-    width: 20px;
-    height: 20px;
+    bottom: -2px;
+    right: -2px;
+    width: 24px;
+    height: 24px;
     border-radius: 50%;
     background: linear-gradient(135deg, #00EEFF, #0EA5E9);
     color: #050B14;
     border: 2px solid #0C1220;
-    font-size: 0.62rem;
+    font-size: 0.72rem;
     line-height: 1;
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
 }}
 .tp-card-go {{
     font-size: 0.64rem;
@@ -487,43 +487,115 @@ div[data-testid="stDataFrame"] {{
     white-space: nowrap;
 }}
 
+/* ── Visor ampliado de Foto de Perfil estilo WhatsApp / Instagram ── */
+@keyframes tp-avatar-zoom {{
+    0% {{ opacity: 0; transform: scale(0.84); }}
+    100% {{ opacity: 1; transform: scale(1); }}
+}}
+.st-key-tp_avatar_lightbox {{
+    background: radial-gradient(circle at 50% 24%, rgba(0, 238, 255, 0.14) 0%, #0A101E 62%, #070B12 100%) !important;
+    border: 1.5px solid rgba(0, 238, 255, 0.42) !important;
+    border-radius: 22px !important;
+    padding: 18px 16px 16px 16px !important;
+    margin: 4px 0 14px 0 !important;
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.78), 0 0 28px rgba(0, 238, 255, 0.14) !important;
+    animation: tp-avatar-zoom 0.22s ease-out !important;
+}}
+.tp-avatar-zoom-stage {{
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 6px 0 10px 0;
+}}
+.tp-avatar-zoom-ring {{
+    width: 215px;
+    height: 215px;
+    border-radius: 50%;
+    padding: 4px;
+    background: linear-gradient(135deg, #00EEFF 0%, #38BDF8 50%, #FACC15 100%);
+    box-shadow: 0 0 36px rgba(0, 238, 255, 0.36), 0 12px 28px rgba(0, 0, 0, 0.65);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}}
+.tp-avatar-zoom-inner {{
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    overflow: hidden;
+    background: #0D1526;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}}
+.tp-avatar-zoom-name {{
+    font-family: var(--ax-font-display);
+    font-size: 1.15rem;
+    font-weight: 900;
+    color: #FFFFFF;
+    margin-top: 12px;
+    letter-spacing: -0.01em;
+}}
+.tp-avatar-zoom-sub {{
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #94A3B8;
+    margin-top: 2px;
+}}
+
 /* ── Contenedores interactivos 100% nativos de Streamlit (cero recarga, cero pérdida de sesión) ── */
 .st-key-tp_topbar_card {{
     background: linear-gradient(180deg, #11192A 0%, #0C1220 100%) !important;
     border: 1px solid var(--ax-border) !important;
     border-top: 2.5px solid var(--ax-cyan) !important;
     border-radius: 14px !important;
-    padding: 12px 16px !important;
-    margin-bottom: 10px !important;
+    padding: 10px 14px !important;
+    margin-bottom: 8px !important;
     display: flex !important;
     flex-direction: row !important;
     flex-wrap: wrap !important;
     align-items: center !important;
     justify-content: space-between !important;
-    gap: 12px !important;
+    column-gap: 14px !important;
+    row-gap: 6px !important;
     box-shadow: 0 8px 26px rgba(0, 0, 0, 0.42) !important;
 }}
 .st-key-tp_topbar_identity {{
     position: relative !important;
-    flex: 1 1 230px !important;
+    flex: 1 1 250px !important;
     min-width: 0 !important;
+    min-height: 0 !important;
     gap: 0 !important;
+    row-gap: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
 }}
 .st-key-tp_topbar_pmc {{
     position: relative !important;
     flex: 0 1 auto !important;
+    min-height: 0 !important;
     gap: 0 !important;
+    row-gap: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}}
+.st-key-tp_topbar_identity > div[data-testid="stElementContainer"],
+.st-key-tp_topbar_pmc > div[data-testid="stElementContainer"] {{
+    margin: 0 !important;
+    padding: 0 !important;
 }}
 .st-key-tp_card_alerts {{
     position: relative !important;
     gap: 0 !important;
-    margin: 4px 0 10px 0 !important;
+    margin: 4px 0 8px 0 !important;
 }}
 .st-key-tp_rec_ftp_shell {{
     display: grid !important;
     grid-template-columns: minmax(0, 2.35fr) minmax(0, 1fr) !important;
     gap: 10px !important;
-    margin: 4px 0 12px 0 !important;
+    margin: 2px 0 10px 0 !important;
     align-items: stretch !important;
 }}
 .st-key-tp_card_rec,
@@ -542,10 +614,10 @@ div[data-testid="stDataFrame"] {{
 /* Botones nativos invisibles superpuestos exactamente sobre cada tarjeta y avatar */
 .st-key-btn_tap_avatar {{
     position: absolute !important;
-    top: -3px !important;
-    left: -3px !important;
-    width: 52px !important;
-    height: 52px !important;
+    top: -2px !important;
+    left: -2px !important;
+    width: 80px !important;
+    height: 80px !important;
     z-index: 9 !important;
     margin: 0 !important;
     padding: 0 !important;
@@ -553,7 +625,7 @@ div[data-testid="stDataFrame"] {{
 .st-key-btn_tap_perfil {{
     position: absolute !important;
     top: 0 !important;
-    left: 56px !important;
+    left: 94px !important;
     right: 0 !important;
     bottom: 0 !important;
     z-index: 7 !important;
@@ -691,15 +763,15 @@ div[data-testid="stDataFrame"] {{
     font-weight: 800 !important;
 }}
 .tp-avatar {{
-    width: 44px;
-    height: 44px;
+    width: 76px;
+    height: 76px;
     border-radius: 50%;
-    background: linear-gradient(135deg, rgba(0,238,255,0.18), rgba(14,165,233,0.22));
-    border: 2px solid var(--ax-cyan);
+    background: linear-gradient(135deg, rgba(0,238,255,0.20), rgba(14,165,233,0.26));
+    border: 2.5px solid var(--ax-cyan);
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 0 14px rgba(0,238,255,0.28);
+    box-shadow: 0 0 18px rgba(0,238,255,0.34);
 }}
 .tp-avatar-dot {{
     position: absolute;
@@ -713,7 +785,9 @@ div[data-testid="stDataFrame"] {{
 }}
 .tp-topbar-meta {{
     min-width: 0;
-    line-height: 1.25;
+    line-height: 1.28;
+    padding-left: 14px;
+    border-left: 1.5px solid rgba(0, 238, 255, 0.22);
 }}
 .tp-topbar-name-row {{
     display: flex;
@@ -939,29 +1013,40 @@ div[data-testid="stDataFrame"] {{
     .st-key-tp_topbar_card {{
         flex-direction: column !important;
         align-items: stretch !important;
-        padding: 10px 11px !important;
-        gap: 9px !important;
+        padding: 9px 10px !important;
+        gap: 4px !important;
+        row-gap: 4px !important;
     }}
     .st-key-tp_topbar_identity,
     .st-key-tp_topbar_pmc {{
         width: 100% !important;
-        flex: 1 1 auto !important;
+        flex: 0 1 auto !important;
+    }}
+    .tp-topbar-left {{
+        gap: 14px;
+    }}
+    .tp-topbar-meta {{
+        padding-left: 12px;
     }}
     .st-key-btn_tap_avatar {{
-        width: 46px !important;
-        height: 46px !important;
+        width: 72px !important;
+        height: 72px !important;
     }}
     .st-key-btn_tap_perfil {{
-        left: 50px !important;
+        left: 86px !important;
     }}
     .st-key-tp_rec_ftp_shell {{
         grid-template-columns: 1fr !important;
         gap: 8px !important;
-        margin: 4px 0 10px 0 !important;
+        margin: 2px 0 8px 0 !important;
     }}
     .tp-avatar {{
-        width: 38px;
-        height: 38px;
+        width: 68px;
+        height: 68px;
+    }}
+    .tp-avatar-zoom-ring {{
+        width: 195px;
+        height: 195px;
     }}
     .tp-topbar-name {{
         font-size: 0.98rem;
@@ -1945,6 +2030,35 @@ def build_tp_athlete_alerts_banner_html(alerts: Optional[List[Dict[str, Any]]]) 
         + '<span class="tp-card-go" style="margin-left:auto;">Ver detalle ↗</span>'
         + "</div>"
     )
+
+
+def build_tp_avatar_zoom_html(
+    athlete_name: str,
+    avatar_b64: Optional[str] = None,
+) -> str:
+    """Vista ampliada de la foto de perfil estilo WhatsApp / Instagram al tocar el avatar."""
+    if avatar_b64 and str(avatar_b64).strip():
+        inner = (
+            f'<img src="data:image/jpeg;base64,{str(avatar_b64).strip()}" alt="{_e(athlete_name)}" '
+            'style="width:100%;height:100%;object-fit:cover;display:block;">'
+        )
+    else:
+        initials = _athlete_initials(athlete_name)
+        inner = (
+            f'<span style="font-family:Outfit,sans-serif;font-size:3.2rem;font-weight:900;'
+            f'color:#00EEFF;letter-spacing:1.5px;">{_e(initials)}</span>'
+        )
+    return f"""
+<div class="tp-avatar-zoom-stage">
+    <div class="tp-avatar-zoom-ring">
+        <div class="tp-avatar-zoom-inner">
+            {inner}
+        </div>
+    </div>
+    <div class="tp-avatar-zoom-name">{_e(athlete_name)}</div>
+    <div class="tp-avatar-zoom-sub">Foto de perfil · AlphaX Pro</div>
+</div>
+"""
 
 
 def build_tp_crm_topbar_html(

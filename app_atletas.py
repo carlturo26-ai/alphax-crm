@@ -315,7 +315,7 @@ def _set_member_avatar_b64(member_id: int, b64_val) -> None:
 
 
 def _save_athlete_avatar_photo(member_id: int, uploaded_file) -> tuple[bool, str]:
-    """Recorta a cuadrado 220x220 JPEG base64 y guarda en members.avatar_b64."""
+    """Recorta a cuadrado 360x360 JPEG base64 (nítido al ampliar) y guarda en members.avatar_b64."""
     try:
         import base64 as _b64
         import io as _io
@@ -324,9 +324,9 @@ def _save_athlete_avatar_photo(member_id: int, uploaded_file) -> tuple[bool, str
         raw_bytes = uploaded_file.getvalue()
         img = Image.open(_io.BytesIO(raw_bytes))
         img = ImageOps.exif_transpose(img).convert("RGB")
-        img = ImageOps.fit(img, (220, 220), method=Image.Resampling.LANCZOS)
+        img = ImageOps.fit(img, (360, 360), method=Image.Resampling.LANCZOS)
         buf = _io.BytesIO()
-        img.save(buf, format="JPEG", quality=84, optimize=True)
+        img.save(buf, format="JPEG", quality=85, optimize=True)
         b64_str = _b64.b64encode(buf.getvalue()).decode("ascii")
         _set_member_avatar_b64(member_id, b64_str)
         return True, "✅ Foto de perfil actualizada."
@@ -434,7 +434,7 @@ def render_athlete_portal() -> None:
     # Estilos TrainingPeaks × AlphaX (Web Dashboard + Móvil PWA)
     import importlib as _imp_tp_ath
     import tp_theme as _tp_ath_mod
-    if getattr(_tp_ath_mod, "THEME_VERSION", "") != "2026-12-25-native-tap-v10":
+    if getattr(_tp_ath_mod, "THEME_VERSION", "") != "2026-12-25-avatar-zoom-v11":
         _tp_ath_mod = _imp_tp_ath.reload(_tp_ath_mod)
     css_styles = _tp_ath_mod.get_athlete_tp_css()
     if hasattr(st, "html"):
@@ -961,16 +961,21 @@ def render_athlete_portal() -> None:
                     help="Ir a la gráfica de Fitness (CTL), Fatiga (ATL) y Forma (TSB)",
                 )
 
-        # Panel inline instantáneo para cambiar la foto (SOLO se abre al tocar tu foto de perfil)
+        # Visor ampliado estilo WhatsApp / Instagram al tocar la foto de perfil (100% estable en iOS Safari)
         if st.session_state.get("show_avatar_editor"):
-            with st.container(border=True):
+            with st.container(key="tp_avatar_lightbox"):
                 c_avh1, c_avh2 = st.columns([3.0, 1.0], vertical_alignment="center")
                 with c_avh1:
-                    st.markdown("**📷 Cambiar mi Foto de Perfil**")
+                    st.markdown("<span style='color:#00EEFF;font-weight:800;font-size:0.86rem;letter-spacing:0.4px;'>📷 FOTO DE PERFIL</span>", unsafe_allow_html=True)
                 with c_avh2:
                     if st.button("✖️ Cerrar", key="btn_close_avatar_ed", use_container_width=True):
                         st.session_state["show_avatar_editor"] = False
                         st.rerun()
+                zoom_html = _tp_ath_mod.build_tp_avatar_zoom_html(atleta, member_avatar_b64)
+                if hasattr(st, "html"):
+                    st.html(zoom_html)
+                else:
+                    st.markdown(zoom_html, unsafe_allow_html=True)
                 _render_avatar_uploader_panel(member_id, member_avatar_b64, key_prefix="top_tap")
 
         # Banner inmediato si hay alertas de recuperación Garmin / Intervals (clicable -> Recuperación)
@@ -1242,7 +1247,7 @@ def render_athlete_portal() -> None:
             try:
                 import importlib as _imp_icu_p
                 import intervals_ui as _icu_ui_p
-                if getattr(_icu_ui_p, "UI_VERSION", "") != "2026-12-24-interactive":
+                if getattr(_icu_ui_p, "UI_VERSION", "") != "2026-12-25-clean-tabs":
                     _icu_ui_p = _imp_icu_p.reload(_icu_ui_p)
                 if member_id:
                     _icu_ui_p.render_athlete_intervals_tab(
