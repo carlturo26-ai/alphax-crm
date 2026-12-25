@@ -217,7 +217,7 @@ def force_schema_update(db_engine):
 # Estilos TrainingPeaks Coach Edition × AlphaX (Web + Móvil)
 import importlib as _imp_tp_crm
 import tp_theme as _tp_crm_mod
-if getattr(_tp_crm_mod, "THEME_VERSION", "") != "2026-12-24-nav-v8":
+if getattr(_tp_crm_mod, "THEME_VERSION", "") != "2026-12-24-nav-v9":
     _tp_crm_mod = _imp_tp_crm.reload(_tp_crm_mod)
 css_styles = _tp_crm_mod.get_admin_tp_css()
 try:
@@ -971,7 +971,7 @@ if page == "Dashboard":
     try:
         import importlib as _imp_icu_d
         import intervals_ui as _icu_ui_dash
-        if getattr(_icu_ui_dash, "UI_VERSION", "") != "2026-12-24-auto3h":
+        if getattr(_icu_ui_dash, "UI_VERSION", "") != "2026-12-24-interactive":
             _icu_ui_dash = _imp_icu_d.reload(_icu_ui_dash)
         _icu_ui_dash.render_dashboard_intervals_section(_open_analytics_profile)
     except Exception as e_icu_dash:
@@ -2423,7 +2423,7 @@ elif page == "Configuración":
         import intervals_ui as _icu_ui_cfg
         if getattr(_icu_svc_cfg, "SERVICE_VERSION", "") != "2026-12-24-auto3h":
             _icu_svc_cfg = _imp_icu_cfg.reload(_icu_svc_cfg)
-        if getattr(_icu_ui_cfg, "UI_VERSION", "") != "2026-12-24-auto3h":
+        if getattr(_icu_ui_cfg, "UI_VERSION", "") != "2026-12-24-interactive":
             _icu_ui_cfg = _imp_icu_cfg.reload(_icu_ui_cfg)
         _icu_ui_cfg.render_config_intervals_panel()
     except Exception as icu_cfg_err:
@@ -2989,7 +2989,7 @@ elif page == "Analíticas AlphaX":
                 try:
                     import importlib as _imp_icu_an
                     import intervals_ui as _icu_ui_an
-                    if getattr(_icu_ui_an, "UI_VERSION", "") != "2026-12-24-auto3h":
+                    if getattr(_icu_ui_an, "UI_VERSION", "") != "2026-12-24-interactive":
                         _icu_ui_an = _imp_icu_an.reload(_icu_ui_an)
                     _icu_ui_an.render_athlete_intervals_tab(
                         member_id=member_obj.id,

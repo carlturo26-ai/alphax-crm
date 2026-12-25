@@ -347,6 +347,7 @@ def _render_avatar_uploader_panel(member_id: int, current_avatar_b64, key_prefix
             if st.button("💾 Guardar Foto", type="primary", use_container_width=True, key=f"{key_prefix}_av_save_{member_id}"):
                 ok_av, msg_av = _save_athlete_avatar_photo(member_id, up_av)
                 if ok_av:
+                    st.session_state["show_avatar_editor"] = False
                     st.toast(msg_av, icon="📷")
                     st.rerun()
                 else:
@@ -356,10 +357,28 @@ def _render_avatar_uploader_panel(member_id: int, current_avatar_b64, key_prefix
             if st.button("🗑️ Quitar Foto", use_container_width=True, key=f"{key_prefix}_av_del_{member_id}"):
                 try:
                     _set_member_avatar_b64(member_id, None)
+                    st.session_state["show_avatar_editor"] = False
                     st.toast("Foto eliminada", icon="🗑️")
                     st.rerun()
                 except Exception as e_del:
                     st.error(f"Error al quitar foto: {e_del}")
+
+
+def _apply_tp_card_jump(action: str, mid: int) -> None:
+    """Callback instantáneo para saltos desde Avatar, Fitness/CTL, Recuperación Hoy, FTP y Objetivo."""
+    act = str(action or "").strip().lower()
+    sub_key = f"ath_icu_{mid}_subtab"
+    if act == "avatar":
+        st.session_state["show_avatar_editor"] = not bool(st.session_state.get("show_avatar_editor", False))
+        return
+    st.session_state["show_avatar_editor"] = False
+    if act in ("pmc", "rec", "phys"):
+        st.session_state["ath_active_nav"] = "salud"
+        st.session_state[sub_key] = act
+        st.session_state["tp_scroll_to_content"] = True
+    elif act in ("lactato", "planes", "perfil", "sangre", "sueno", "wolfy"):
+        st.session_state["ath_active_nav"] = act
+        st.session_state["tp_scroll_to_content"] = True
 
 
 def _render_inactive_member_notice(athlete_name: str):
@@ -415,7 +434,7 @@ def render_athlete_portal() -> None:
     # Estilos TrainingPeaks × AlphaX (Web Dashboard + Móvil PWA)
     import importlib as _imp_tp_ath
     import tp_theme as _tp_ath_mod
-    if getattr(_tp_ath_mod, "THEME_VERSION", "") != "2026-12-24-nav-v8":
+    if getattr(_tp_ath_mod, "THEME_VERSION", "") != "2026-12-24-nav-v9":
         _tp_ath_mod = _imp_tp_ath.reload(_tp_ath_mod)
     css_styles = _tp_ath_mod.get_athlete_tp_css()
     if hasattr(st, "html"):
@@ -901,6 +920,15 @@ def render_athlete_portal() -> None:
         else:
             badge_html = """<span style="background: rgba(255, 75, 75, 0.20); color: #FF6B6B; border: 1px solid #FF4B4B; font-size: 0.68rem; font-weight: 800; padding: 3px 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px;">🚨 Pago Vencido</span>"""
 
+        # Fallback URL (?jump=avatar|pmc|rec|phys|planes|perfil|lactato) si el navegador navegó por enlace directo
+        _qp_jump = str(st.query_params.get("jump", "") or "").strip().lower()
+        if _qp_jump:
+            st.query_params.pop("jump", None)
+            if _qp_jump == "avatar":
+                st.session_state["show_avatar_editor"] = True
+            else:
+                _apply_tp_card_jump(_qp_jump, member_id)
+
         # ── CABECERA ESTILO TRAININGPEAKS (FOTO + NOMBRE/ACTIVO + CTL/ATL/TSB + META) ──
         prof_html = _tp_ath_mod.build_tp_athlete_topbar_html(
             athlete_name=atleta,
@@ -916,6 +944,18 @@ def render_athlete_portal() -> None:
             st.html(prof_html)
         else:
             st.markdown(prof_html, unsafe_allow_html=True)
+
+        # Panel inline instantáneo para cambiar la foto al tocar el avatar (100% estable en iOS Safari)
+        if st.session_state.get("show_avatar_editor"):
+            with st.container(border=True):
+                c_avh1, c_avh2 = st.columns([3.0, 1.0], vertical_alignment="center")
+                with c_avh1:
+                    st.markdown("**📷 Cambiar mi Foto de Perfil**")
+                with c_avh2:
+                    if st.button("✖️ Cerrar", key="btn_close_avatar_ed", use_container_width=True):
+                        st.session_state["show_avatar_editor"] = False
+                        st.rerun()
+                _render_avatar_uploader_panel(member_id, member_avatar_b64, key_prefix="top_tap")
 
         # Banner inmediato si hay alertas de recuperación Garmin / Intervals
         if icu_alerts:
@@ -1010,7 +1050,16 @@ def render_athlete_portal() -> None:
         if st.query_params.get("view") != active_ath_view:
             st.query_params["view"] = active_ath_view
 
-        # ── BOTONES DE UTILIDAD (REFRESCAR / SALIR / FOTO) DEBAJO DEL MENÚ PRINCIPAL ──
+        with st.container(key="tp_nav_triggers"):
+            for _trig_act in ("avatar", "pmc", "rec", "phys", "lactato", "planes", "perfil"):
+                st.button(
+                    _trig_act,
+                    key=f"tp_go_{_trig_act}",
+                    on_click=_apply_tp_card_jump,
+                    args=(_trig_act, member_id),
+                )
+
+        # ── BOTONES DE UTILIDAD (REFRESCAR / SALIR) DEBAJO DEL MENÚ PRINCIPAL ──
         col_sync, col_logout = st.columns([1, 1])
         with col_sync:
             if st.button("🔄 Refrescar", key="sync_btn", use_container_width=True, help="Refresca y sincroniza la última versión en tu teléfono"):
@@ -1025,6 +1074,7 @@ def render_athlete_portal() -> None:
                 st.session_state["athlete_user"] = None
                 st.session_state["athlete_member_id"] = None
                 st.session_state["logged_out"] = True
+                st.session_state["show_avatar_editor"] = False
                 try:
                     cookie_controller.set(ATHLETE_COOKIE_NAME, "", max_age=0)
                     cookie_controller.set("athlete_user_cookie", "", max_age=0)
@@ -1034,8 +1084,47 @@ def render_athlete_portal() -> None:
                 st.query_params["app"] = "atletas"
                 st.rerun()
 
-        with st.expander("📷 Cambiar mi Foto de Perfil", expanded=False):
-            _render_avatar_uploader_panel(member_id, member_avatar_b64, key_prefix="top_exp")
+        # Puente JS ligero (height=0): convierte clics en Avatar/PMC/Recuperación/FTP en navegación
+        # instantánea sin recarga completa y desplaza suavemente hacia la gráfica correspondiente.
+        _should_scroll_now = bool(st.session_state.pop("tp_scroll_to_content", False))
+        try:
+            import streamlit.components.v1 as _st_components
+            _st_components.html(
+                f"""<script>
+                (function() {{
+                    try {{
+                        const pWin = window.parent;
+                        const pDoc = pWin.document;
+                        if (!pWin.__axTpCardNavBound) {{
+                            pWin.__axTpCardNavBound = true;
+                            pDoc.addEventListener('click', function(ev) {{
+                                const link = ev.target && ev.target.closest ? ev.target.closest('a[data-tp-action]') : null;
+                                if (!link) return;
+                                const act = link.getAttribute('data-tp-action');
+                                if (!act) return;
+                                const btn = pDoc.querySelector('.st-key-tp_go_' + act + ' button');
+                                if (btn) {{
+                                    ev.preventDefault();
+                                    ev.stopPropagation();
+                                    btn.click();
+                                }}
+                            }}, true);
+                        }}
+                        if ({'true' if _should_scroll_now else 'false'}) {{
+                            setTimeout(function() {{
+                                const anchor = pDoc.getElementById('tp-content-anchor');
+                                if (anchor) {{
+                                    anchor.scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+                                }}
+                            }}, 140);
+                        }}
+                    }} catch (e) {{}}
+                }})();
+                </script>""",
+                height=0,
+            )
+        except Exception:
+            pass
 
         # ── AVISO DESTACADO DE MENSUALIDAD AL ENTRAR (SOLO SI NO ESTÁ AL DÍA) ──
         if not pay_status["is_paid"]:
@@ -1142,6 +1231,9 @@ def render_athlete_portal() -> None:
                     member_id, key_prefix="ath_quick_prof", expanded=True, is_admin=False, use_expander=False
                 )
 
+        # Ancla de desplazamiento suave al tocar tarjetas superiores (Fitness, Recuperación, FTP, etc.)
+        st.markdown('<div id="tp-content-anchor" style="scroll-margin-top: 12px;"></div>', unsafe_allow_html=True)
+
         # ══════════════════════════════════════════════════════════════════
         #  SECCIÓN: WOLFY AI COACH (MENTOR DEPORTIVO Y ASISTENTE ALPHAX)
         # ══════════════════════════════════════════════════════════════════
@@ -1162,7 +1254,7 @@ def render_athlete_portal() -> None:
             try:
                 import importlib as _imp_icu_p
                 import intervals_ui as _icu_ui_p
-                if getattr(_icu_ui_p, "UI_VERSION", "") != "2026-12-24-auto3h":
+                if getattr(_icu_ui_p, "UI_VERSION", "") != "2026-12-24-interactive":
                     _icu_ui_p = _imp_icu_p.reload(_icu_ui_p)
                 if member_id:
                     _icu_ui_p.render_athlete_intervals_tab(

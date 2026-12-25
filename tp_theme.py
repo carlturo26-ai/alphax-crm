@@ -16,7 +16,7 @@ from datetime import date
 import html as _html
 from typing import Any, Dict, List, Optional
 
-THEME_VERSION = "2026-12-24-nav-v8"
+THEME_VERSION = "2026-12-24-nav-v9"
 
 
 _FONTS_LINK = (
@@ -460,6 +460,154 @@ div[data-testid="stDataFrame"] {{
 .tp-avatar-wrap {{
     position: relative;
     flex-shrink: 0;
+}}
+.tp-tap-link {{
+    text-decoration: none !important;
+    color: inherit !important;
+    display: block;
+    cursor: pointer;
+    -webkit-tap-highlight-color: rgba(0, 238, 255, 0.18);
+}}
+.tp-avatar-link {{
+    display: inline-block;
+    border-radius: 50%;
+    transition: transform 0.16s ease, filter 0.16s ease;
+}}
+.tp-avatar-link:hover {{
+    transform: scale(1.06);
+    filter: drop-shadow(0 0 10px rgba(0, 238, 255, 0.55));
+}}
+.tp-avatar-cam-badge {{
+    position: absolute;
+    bottom: -3px;
+    right: -3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #00EEFF, #0EA5E9);
+    color: #050B14;
+    border: 2px solid #0C1220;
+    font-size: 0.62rem;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+}}
+.tp-name-link {{
+    display: inline-block;
+    max-width: 100%;
+    border-radius: 6px;
+    transition: color 0.15s ease;
+}}
+.tp-name-link:hover .tp-topbar-name {{
+    color: #00EEFF;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}}
+.tp-chip-race-link {{
+    display: inline-flex;
+    transition: transform 0.15s ease, filter 0.15s ease;
+}}
+.tp-chip-race-link:hover {{
+    transform: translateY(-1px);
+    filter: brightness(1.15);
+}}
+.tp-pmc-clickable {{
+    transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}}
+.tp-pmc-clickable:hover {{
+    transform: translateY(-2px);
+    background: rgba(15, 28, 48, 0.92);
+    border-color: rgba(0, 238, 255, 0.55);
+    box-shadow: 0 4px 14px rgba(0, 238, 255, 0.18);
+}}
+.tp-card-interactive {{
+    transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}}
+.tp-card-interactive:hover {{
+    transform: translateY(-2px);
+    border-color: rgba(0, 238, 255, 0.52);
+    box-shadow: 0 8px 22px rgba(0, 238, 255, 0.16);
+    background: #131D30;
+}}
+.tp-card-go {{
+    font-size: 0.64rem;
+    font-weight: 800;
+    color: #38BDF8;
+    opacity: 0.9;
+    white-space: nowrap;
+}}
+/* Contenedor oculto de botones puente para navegación instantánea sin recarga */
+.st-key-tp_nav_triggers {{
+    position: fixed !important;
+    width: 1px !important;
+    height: 1px !important;
+    overflow: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+    clip-path: inset(50%) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}}
+/* Sub-pestañas stateful de Salud / Carga / Potencia (Intervals.icu) */
+[class*="st-key-ath_icu_"][class*="_subtab"] div[role="radiogroup"],
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] {{
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+    padding: 5px !important;
+    background: rgba(15, 22, 36, 0.92) !important;
+    border: 1px solid rgba(56, 189, 248, 0.28) !important;
+    border-radius: 12px !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    scrollbar-width: thin !important;
+    scrollbar-color: rgba(0, 238, 255, 0.55) transparent !important;
+    margin-bottom: 10px !important;
+}}
+[class*="st-key-ath_icu_"][class*="_subtab"] div[role="radiogroup"] label,
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] label {{
+    margin: 0 !important;
+    padding: 8px 13px !important;
+    min-height: 40px !important;
+    border-radius: 9px !important;
+    border: 1px solid rgba(148, 163, 184, 0.20) !important;
+    background: rgba(20, 31, 52, 0.72) !important;
+    flex: 1 0 auto !important;
+    justify-content: center !important;
+    align-items: center !important;
+    cursor: pointer !important;
+    transition: background 0.15s ease, border-color 0.15s ease !important;
+}}
+[class*="st-key-ath_icu_"][class*="_subtab"] div[role="radiogroup"] label > div:first-child,
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] label > div:first-child {{
+    display: none !important;
+}}
+[class*="st-key-ath_icu_"][class*="_subtab"] div[role="radiogroup"] label p,
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] label p {{
+    font-family: var(--ax-font-display) !important;
+    font-size: 0.80rem !important;
+    font-weight: 700 !important;
+    color: #CBD5E1 !important;
+    white-space: nowrap !important;
+    margin: 0 !important;
+}}
+[class*="st-key-ath_icu_"][class*="_subtab"] div[role="radiogroup"] label[data-checked="true"],
+[class*="st-key-ath_icu_"][class*="_subtab"] div[role="radiogroup"] label:has(input:checked),
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] label[data-checked="true"],
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] label:has(input:checked) {{
+    background: linear-gradient(135deg, rgba(0, 238, 255, 0.22), rgba(14, 165, 233, 0.18)) !important;
+    border: 1.5px solid #00EEFF !important;
+    box-shadow: 0 2px 12px rgba(0, 238, 255, 0.20) !important;
+}}
+[class*="st-key-ath_icu_"][class*="_subtab"] div[role="radiogroup"] label[data-checked="true"] p,
+[class*="st-key-ath_icu_"][class*="_subtab"] div[role="radiogroup"] label:has(input:checked) p,
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] label[data-checked="true"] p,
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] label:has(input:checked) p {{
+    color: #00EEFF !important;
+    font-weight: 800 !important;
 }}
 .tp-avatar {{
     width: 44px;
@@ -958,8 +1106,9 @@ div[data-baseweb="tab-list"] {{
     scrollbar-width: none !important;
     margin-bottom: 12px !important;
 }}
-/* Sub-navegación persistente de Contabilidad (Resumen | Pagos | Gastos) */
-.st-key-contabilidad_subtab div[role="radiogroup"] {{
+/* Sub-navegación persistente de Contabilidad (Resumen | Pagos | Gastos) y Garmin/Intervals */
+.st-key-contabilidad_subtab div[role="radiogroup"],
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] {{
     display: flex !important;
     flex-direction: row !important;
     flex-wrap: nowrap !important;
@@ -972,8 +1121,10 @@ div[data-baseweb="tab-list"] {{
     scrollbar-width: none !important;
     margin-bottom: 14px !important;
 }}
-.st-key-contabilidad_subtab div[role="radiogroup"]::-webkit-scrollbar {{ display: none !important; }}
-.st-key-contabilidad_subtab div[role="radiogroup"] label {{
+.st-key-contabilidad_subtab div[role="radiogroup"]::-webkit-scrollbar,
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"]::-webkit-scrollbar {{ display: none !important; }}
+.st-key-contabilidad_subtab div[role="radiogroup"] label,
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] label {{
     margin: 0 !important;
     padding: 9px 16px !important;
     min-height: 42px !important;
@@ -985,10 +1136,12 @@ div[data-baseweb="tab-list"] {{
     cursor: pointer !important;
     transition: background 0.16s ease, border-color 0.16s ease !important;
 }}
-.st-key-contabilidad_subtab div[role="radiogroup"] label > div:first-child {{
+.st-key-contabilidad_subtab div[role="radiogroup"] label > div:first-child,
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] label > div:first-child {{
     display: none !important;
 }}
-.st-key-contabilidad_subtab div[role="radiogroup"] label p {{
+.st-key-contabilidad_subtab div[role="radiogroup"] label p,
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] label p {{
     font-family: var(--ax-font-display) !important;
     font-size: 0.90rem !important;
     font-weight: 700 !important;
@@ -996,20 +1149,26 @@ div[data-baseweb="tab-list"] {{
     white-space: nowrap !important;
     margin: 0 !important;
 }}
-.st-key-contabilidad_subtab div[role="radiogroup"] label:hover {{
+.st-key-contabilidad_subtab div[role="radiogroup"] label:hover,
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] label:hover {{
     background: rgba(148, 163, 184, 0.09) !important;
 }}
-.st-key-contabilidad_subtab div[role="radiogroup"] label:hover p {{
+.st-key-contabilidad_subtab div[role="radiogroup"] label:hover p,
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] label:hover p {{
     color: #F8FAFC !important;
 }}
 .st-key-contabilidad_subtab div[role="radiogroup"] label[data-checked="true"],
-.st-key-contabilidad_subtab div[role="radiogroup"] label:has(input:checked) {{
+.st-key-contabilidad_subtab div[role="radiogroup"] label:has(input:checked),
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] label[data-checked="true"],
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] label:has(input:checked) {{
     background: rgba(0, 238, 255, 0.14) !important;
     border: 1px solid rgba(0, 238, 255, 0.45) !important;
     box-shadow: inset 0 -2px 0 #00EEFF !important;
 }}
 .st-key-contabilidad_subtab div[role="radiogroup"] label[data-checked="true"] p,
-.st-key-contabilidad_subtab div[role="radiogroup"] label:has(input:checked) p {{
+.st-key-contabilidad_subtab div[role="radiogroup"] label:has(input:checked) p,
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] label[data-checked="true"] p,
+[class*="st-key-crm_icu_"][class*="_subtab"] div[role="radiogroup"] label:has(input:checked) p {{
     color: var(--ax-cyan) !important;
     font-weight: 800 !important;
 }}
@@ -1292,7 +1451,7 @@ def build_tp_athlete_topbar_html(
         else '<span class="tp-chip-dev">⌚ Dispositivo: Conectar Garmin</span>'
     )
 
-    # Countdown de objetivo principal
+    # Countdown de objetivo principal (clicable -> lleva a Planes de Carrera)
     race_chip = ""
     if goal_race_date:
         try:
@@ -1303,31 +1462,47 @@ def build_tp_athlete_topbar_html(
             if len(target_txt) > 36:
                 target_txt = target_txt[:35] + "…"
             if days_left > 1:
-                race_chip = f'<span class="tp-chip-race">🏁 Faltan {days_left} días para {_e(target_txt)}</span>'
+                race_txt = f"🏁 Faltan {days_left} días para {_e(target_txt)}"
             elif days_left == 1:
-                race_chip = f'<span class="tp-chip-race">🏁 Falta 1 día para {_e(target_txt)}</span>'
+                race_txt = f"🏁 Falta 1 día para {_e(target_txt)}"
             elif days_left == 0:
-                race_chip = f'<span class="tp-chip-race">🏁 ¡HOY es {_e(target_txt)}!</span>'
+                race_txt = f"🏁 ¡HOY es {_e(target_txt)}!"
+            else:
+                race_txt = ""
+            if race_txt:
+                race_chip = (
+                    '<a class="tp-tap-link tp-chip-race-link" data-tp-action="planes" '
+                    'href="?app=atletas&view=planes&jump=planes" target="_self" title="Ver mis Planes de Carrera">'
+                    f'<span class="tp-chip-race">{race_txt} ↗</span></a>'
+                )
         except Exception:
             race_chip = ""
     elif goal_race_name and str(goal_race_name).strip():
         r_label = str(goal_race_name).strip()
         if len(r_label) > 34:
             r_label = r_label[:33] + "…"
-        race_chip = f'<span class="tp-chip-race">🏁 Objetivo: {_e(r_label)}</span>'
+        race_chip = (
+            '<a class="tp-tap-link tp-chip-race-link" data-tp-action="planes" '
+            'href="?app=atletas&view=planes&jump=planes" target="_self" title="Ver mis Planes de Carrera">'
+            f'<span class="tp-chip-race">🏁 Objetivo: {_e(r_label)} ↗</span></a>'
+        )
 
     return f"""
 <div class="tp-topbar">
     <div class="tp-topbar-left">
-        <div class="tp-avatar-wrap">
-            <div class="tp-avatar" style="overflow:hidden;padding:0;">
-                {avatar_inner}
+        <a class="tp-tap-link tp-avatar-link" data-tp-action="avatar" href="?app=atletas&jump=avatar" target="_self" title="Toca para cambiar tu foto de perfil">
+            <div class="tp-avatar-wrap">
+                <div class="tp-avatar" style="overflow:hidden;padding:0;">
+                    {avatar_inner}
+                </div>
+                <span class="tp-avatar-cam-badge" aria-hidden="true">📷</span>
             </div>
-            <span class="tp-avatar-dot"></span>
-        </div>
+        </a>
         <div class="tp-topbar-meta">
             <div class="tp-topbar-name-row">
-                <div class="tp-topbar-name">{_e(athlete_name)}</div>
+                <a class="tp-tap-link tp-name-link" data-tp-action="perfil" href="?app=atletas&view=perfil&jump=perfil" target="_self" title="Ir a mi Perfil de Deportista">
+                    <div class="tp-topbar-name">{_e(athlete_name)}</div>
+                </a>
                 {badge_html}
             </div>
             <div class="tp-topbar-sub">
@@ -1339,21 +1514,21 @@ def build_tp_athlete_topbar_html(
     </div>
 
     <div class="tp-pmc-strip" aria-label="Performance Management Chart">
-        <div class="tp-pmc-pill" style="border-top:2.5px solid #2B8AEF;">
-            <div class="tp-pmc-lbl" style="color:#93C5FD;">Fitness · CTL</div>
+        <a class="tp-tap-link tp-pmc-pill tp-pmc-clickable" data-tp-action="pmc" href="?app=atletas&view=salud&sub=pmc&jump=pmc" target="_self" title="Ver gráfica de Fitness, Fatiga y Forma (PMC)" style="border-top:2.5px solid #2B8AEF;">
+            <div class="tp-pmc-lbl" style="color:#93C5FD;">Fitness · CTL ↗</div>
             <div class="tp-pmc-val" style="color:#38BDF8;">{ctl_txt}</div>
             <div class="tp-pmc-sub" style="color:#7DD3FC;">{_e(ramp_txt)}</div>
-        </div>
-        <div class="tp-pmc-pill" style="border-top:2.5px solid #EC4899;">
-            <div class="tp-pmc-lbl" style="color:#F9A8D4;">Fatigue · ATL</div>
+        </a>
+        <a class="tp-tap-link tp-pmc-pill tp-pmc-clickable" data-tp-action="pmc" href="?app=atletas&view=salud&sub=pmc&jump=pmc" target="_self" title="Ver gráfica de Fitness, Fatiga y Forma (PMC)" style="border-top:2.5px solid #EC4899;">
+            <div class="tp-pmc-lbl" style="color:#F9A8D4;">Fatigue · ATL ↗</div>
             <div class="tp-pmc-val" style="color:#F472B6;">{atl_txt}</div>
             <div class="tp-pmc-sub" style="color:#F9A8D4;">Fatiga</div>
-        </div>
-        <div class="tp-pmc-pill" style="border-top:2.5px solid #FACC15;">
-            <div class="tp-pmc-lbl" style="color:#FEF08A;">Form · TSB</div>
+        </a>
+        <a class="tp-tap-link tp-pmc-pill tp-pmc-clickable" data-tp-action="pmc" href="?app=atletas&view=salud&sub=pmc&jump=pmc" target="_self" title="Ver gráfica de Fitness, Fatiga y Forma (PMC)" style="border-top:2.5px solid #FACC15;">
+            <div class="tp-pmc-lbl" style="color:#FEF08A;">Form · TSB ↗</div>
             <div class="tp-pmc-val" style="color:#FACC15;">{tsb_txt}</div>
             <div class="tp-pmc-sub" style="color:#FDE047;">{_e(tsb_lbl)}</div>
-        </div>
+        </a>
     </div>
 </div>
 """
@@ -1418,13 +1593,18 @@ def build_tp_athlete_home_grid_html(
         pwr_sub = lac_sub_txt
         pwr_date = lac_date_txt
 
+    pwr_action = "phys" if pwr_src == "INTERVALS.ICU" else "lactato"
+    pwr_href = "?app=atletas&view=salud&sub=phys&jump=phys" if pwr_action == "phys" else "?app=atletas&view=lactato&jump=lactato"
+    pwr_go_lbl = "Perfil potencia ↗" if pwr_action == "phys" else "Ver lactato ↗"
+    pwr_tooltip = "Ir a tu Perfil de Potencia, mFTP, Curva y Zonas" if pwr_action == "phys" else "Ir a tus Pruebas de Lactato"
+
     return f"""
 <div class="tp-rec-ftp-row">
-    <div class="tp-card" style="min-height:96px;">
+    <a class="tp-tap-link tp-card tp-card-interactive" data-tp-action="rec" href="?app=atletas&view=salud&sub=rec&jump=rec" target="_self" title="Ver tus métricas de HRV, FC en Reposo y Sueño" style="min-height:96px;">
         <div class="tp-card-accent" style="background:{rec_accent};"></div>
         <div class="tp-card-hdr">
             <span>⌚ RECUPERACIÓN DE HOY</span>
-            <span>{_e(rec_tag)}</span>
+            <span class="tp-card-go">{_e(rec_tag)} · Ver ↗</span>
         </div>
         <div class="tp-rec-items">
             <div class="tp-rec-cell">
@@ -1440,17 +1620,17 @@ def build_tp_athlete_home_grid_html(
                 <div class="tp-rec-cell-val" style="color:#38BDF8;">{slp_txt}</div>
             </div>
         </div>
-    </div>
+    </a>
 
-    <div class="tp-card" style="min-height:96px;">
+    <a class="tp-tap-link tp-card tp-card-interactive" data-tp-action="{pwr_action}" href="{pwr_href}" target="_self" title="{_e(pwr_tooltip)}" style="min-height:96px;">
         <div class="tp-card-accent" style="background:linear-gradient(90deg, #FACC15, #00EEFF);"></div>
-        <div class="tp-card-hdr"><span>{_e(pwr_title)}</span><span>{_e(pwr_src)}</span></div>
+        <div class="tp-card-hdr"><span>{_e(pwr_title)}</span><span class="tp-card-go">{_e(pwr_go_lbl)}</span></div>
         <div class="tp-kpi-val" style="color:#FDE047;margin:8px 0 4px 0;">{pwr_main}</div>
         <div class="tp-card-foot">
             <span class="tp-pill-tag" style="background:rgba(250,204,21,0.14);color:#FDE047;">{_e(pwr_sub)}</span>
             <span class="tp-date-meta">{_e(pwr_date)}</span>
         </div>
-    </div>
+    </a>
 </div>
 """
 
@@ -1470,11 +1650,13 @@ def build_tp_athlete_alerts_banner_html(alerts: Optional[List[Dict[str, Any]]]) 
             f'{"🚨" if sev == "critical" else "⚠️"} {_e(a.get("title", ""))}</span>'
         )
     return (
-        '<div class="tp-alert-strip">'
+        '<a class="tp-tap-link tp-alert-strip tp-card-interactive" data-tp-action="rec" '
+        'href="?app=atletas&view=salud&sub=rec&jump=rec" target="_self" title="Ver métricas de recuperación">'
         '<span style="color:#FF6B6B;font-weight:900;font-size:0.78rem;letter-spacing:0.4px;text-transform:uppercase;">'
         'ALERTA DE RECUPERACIÓN (GARMIN):</span>'
         + "".join(chips)
-        + "</div>"
+        + '<span class="tp-card-go" style="margin-left:auto;">Ver detalle ↗</span>'
+        + "</a>"
     )
 
 

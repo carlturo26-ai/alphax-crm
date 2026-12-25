@@ -22,7 +22,7 @@ import streamlit as st
 
 import intervals_service as _icu_mod
 
-UI_VERSION = "2026-12-24-auto3h"
+UI_VERSION = "2026-12-24-interactive"
 _PLOTLY_SCRUB_CONFIG = {
     "displayModeBar": False,
     "scrollZoom": False,
@@ -559,14 +559,30 @@ def render_athlete_intervals_tab(
         slp_delta = f"Score {lat['sleep_score']}/100" if lat.get("sleep_score") is not None else (f"Base {base['sleep_28d_h']:.1f}h" if base.get("sleep_28d_h") else None)
         k6.metric("😴 Sueño", str(lat.get("sleep_str") or "—"), slp_delta)
 
-    # Sub-pestañas: Carga PMC | Recuperación | FTP, Curva de Potencia y Zonas
-    t_pmc, t_rec, t_phys = st.tabs([
-        "📈 Carga PMC (CTL / ATL / TSB)",
-        "❤️ Salud y Recuperación (HRV · RHR · Sueño)",
-        "⚡ FTP, Curva de Potencia y Zonas (W / FC)",
-    ])
+    # Sub-pestañas stateful (permiten salto directo desde las tarjetas PMC / Recuperación / FTP)
+    _icu_sub_keys = ["pmc", "rec", "phys"]
+    _icu_sub_labels = {
+        "pmc": "📈 Carga PMC (CTL / ATL / TSB)",
+        "rec": "❤️ Salud y Recuperación (HRV · RHR · Sueño)",
+        "phys": "⚡ FTP, Curva de Potencia y Zonas (W / FC)",
+    }
+    subtab_key = f"{key_prefix}_subtab"
+    if subtab_key not in st.session_state or st.session_state[subtab_key] not in _icu_sub_keys:
+        _qp_sub = str(st.query_params.get("sub", "") or "").strip().lower()
+        st.session_state[subtab_key] = _qp_sub if _qp_sub in _icu_sub_keys else "pmc"
 
-    with t_pmc:
+    active_icu_sub = st.radio(
+        "Sección Garmin / Intervals.icu",
+        _icu_sub_keys,
+        horizontal=True,
+        format_func=lambda k: _icu_sub_labels.get(k, k),
+        key=subtab_key,
+        label_visibility="collapsed",
+    )
+    if not is_admin and st.query_params.get("sub") != active_icu_sub:
+        st.query_params["sub"] = active_icu_sub
+
+    if active_icu_sub == "pmc":
         if wellness_desc:
             win_days = st.radio(
                 "Ventana de análisis:",
@@ -587,7 +603,7 @@ def render_athlete_intervals_tab(
         else:
             st.info("Sin registros recientes de CTL/ATL/TSB.")
 
-    with t_rec:
+    if active_icu_sub == "rec":
         if wellness_desc:
             win_r = st.radio(
                 "Ventana de recuperación:",
@@ -624,7 +640,7 @@ def render_athlete_intervals_tab(
         else:
             st.info("Sin registros diarios de HRV, RHR o Sueño en este periodo.")
 
-    with t_phys:
+    if active_icu_sub == "phys":
         if not snap:
             st.info("Pulsa **🔄 Sincronizar Ahora** arriba para descargar mFTP, Curva de Potencia y Zonas.")
         else:
